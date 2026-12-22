@@ -6,7 +6,7 @@
 <meta name="claude:search" content="Website for Electron, a liquid replacement for the Windows taskbar. Visitors play with a working copy of the bar along the bottom of the page, drag widgets onto it, restyle it and download the app. Black, white and liquid chrome, giant stretching letters, blob previews and transitions that open like a drop of water.">
 <meta name="description" content="Electron replaces the Windows taskbar with one that moves like liquid. Live previews, your own Start menu, widgets and themes in one small file.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23101113'/%3E%3Cpath d='M3 22q8 0 10-7t6 0 10 7v4H3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@75..125,200..900&display=swap">
@@ -131,6 +131,7 @@ legend,.lab{padding:0;font-weight:600;margin-bottom:10px;display:flex;justify-co
 #download li{counter-increment:s;padding-top:18px;border-top:1px solid #b9bbc0}
 #download li::before{content:counter(s);font-size:44px;font-weight:500;letter-spacing:-.04em;line-height:1;display:block;margin-bottom:14px}
 #download li b{display:block;font-size:20px}
+#download .back{margin-top:44px;max-width:62ch}
 footer{margin-top:90px;font-size:15px;display:flex;flex-wrap:wrap;gap:8px 40px;justify-content:space-between}
 
 /* the bar */
@@ -189,7 +190,7 @@ footer{margin-top:90px;font-size:15px;display:flex;flex-wrap:wrap;gap:8px 40px;j
 <section id="top" data-name="Electron">
   <h1 id="word" aria-label="Electron"></h1>
   <p>Swap the Windows taskbar for one that moves like liquid.<br>Try it: run your mouse along the bar below.</p>
-  <a class="get" href="https://github.com/pattybex/electron-taskbar/releases/latest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-6-5 6 6 6-6M4 21h16"/></svg>Get it on GitHub</a>
+  <a class="get" href="https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-6-5 6 6 6-6M4 21h16"/></svg>Download for Windows</a>
 </section>
 
 <section id="previews" data-name="Previews">
@@ -224,7 +225,7 @@ footer{margin-top:90px;font-size:15px;display:flex;flex-wrap:wrap;gap:8px 40px;j
 <section id="yours" data-name="Your style">
   <svg class="edge top" fill="#0a0a0b" preserveAspectRatio="none"><path/></svg>
   <div class="in">
-    <div><h2>Make it look like yours</h2><p>These are settings from the app. Change one and watch the bar at the bottom of this page. On your PC it slides away while you use an app and comes back when you touch the edge of the screen.</p></div>
+    <div><h2>Make it look like yours</h2><p>These are settings from the app. Change one and watch the bar at the bottom of this page. On your PC it slides away while you use an app and comes back when you rest the mouse on the edge of the screen.</p></div>
     <form>
       <fieldset><legend>Style</legend><div class="seg" id="f-style"></div></fieldset>
       <fieldset><legend>Accent colour</legend><div class="seg" id="f-accent"></div></fieldset>
@@ -239,14 +240,15 @@ footer{margin-top:90px;font-size:15px;display:flex;flex-wrap:wrap;gap:8px 40px;j
   <svg class="edge top" fill="#fff" preserveAspectRatio="none"><path/></svg>
   <div class="in">
     <h2>Give your taskbar a pulse</h2>
-    <div class="row"><a class="get" href="https://github.com/pattybex/electron-taskbar/releases/latest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-6-5 6 6 6-6M4 21h16"/></svg>Get it on GitHub</a>
-    <p>Free, for 64-bit Windows 11. One 261 KB file with no installer and no account. The button opens its GitHub page, where Electron.exe is under Assets.</p></div>
+    <div class="row"><a class="get" href="https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-6-5 6 6 6-6M4 21h16"/></svg>Download for Windows</a>
+    <p>Free, for 64-bit Windows 11. One small file, no account. It downloads straight from <a href="https://github.com/pattybex/electron-taskbar/releases/latest">its GitHub page</a>.</p></div>
     <p id="msg" role="status"></p>
     <ol>
-      <li><b>Put it in its own folder</b>Electron keeps its settings beside itself, so give it somewhere to live.</li>
-      <li><b>Open Electron.exe</b>It's a new app without a paid signature, so Windows may warn you. If you're happy to run it, choose More info, then Run anyway.</li>
-      <li><b>Change your mind any time</b>Quit from its settings and the normal Windows taskbar comes straight back.</li>
+      <li><b>Download Electron.exe</b>Press the button above. It is the only file you need, and it lands in your Downloads folder.</li>
+      <li><b>Open it</b>It's a new app without a paid signature, so Windows may show a blue warning. If you're happy to run it, choose More info, then Run anyway.</li>
+      <li><b>Press Install</b>Electron puts itself in place and becomes your taskbar. That is all, and it tells you when a new version is out.</li>
     </ol>
+    <p class="back">Changed your mind? Right-click the bar, open Electron settings, and choose Uninstall under General. The app and its files go, and your normal Windows taskbar comes back.</p>
     <footer><span>Electron taskbar</span><a href="https://github.com/pattybex/electron-taskbar">Source code</a><span>The bar on this page is a web copy with sample apps. Not connected to Microsoft or the Electron framework.</span></footer>
   </div>
 </section>
@@ -639,6 +641,7 @@ $('#round').oninput = e => look.round = +e.target.value;
 /* ---------- download ---------- */
 const msg = $('#msg'), say = s => { msg.textContent = s; msg.style.display = 'block'; };
 if (!/Windows/.test(navigator.userAgent)) say('Electron only runs on Windows. Open this page on your PC to use it.');
+else for (const a of document.querySelectorAll('a.get')) a.addEventListener('click', () => { say('Your download is starting. When it is done, open Electron.exe and press Install.'); $('#download ol').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' }); });
 
 /* ---------- one loop for everything ---------- */
 let last = 0, t0 = 0;
