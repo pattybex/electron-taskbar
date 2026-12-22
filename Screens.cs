@@ -51,7 +51,7 @@ public partial class Dock
     }
     void Ended() // the window is gone, also when Electron ends: nothing may touch it any more
     {
-        Flush(); gone = true; Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
+        Flush(); gone = true; liquid.Glass = null; liquid.Dye(null); Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
         foreach (var t in new[] { beat, save, settled, warm, linger, dwell, retry, noted, updates, fresh }) t.Stop();
     }
 

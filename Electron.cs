@@ -435,7 +435,7 @@ public partial class Dock : Window
         return false;
     }
     void Vanish() { Hide(); Fx.Rest(); preview.Rest(); Tidy(); }
-    static void Tidy() { GC.Collect(2, GCCollectionMode.Forced, false); } // in the background: stopping everything would hold up the keyboard hook, and with it all input
+    internal static void Tidy() { GC.Collect(2, GCCollectionMode.Forced, false); } // in the background: stopping everything would hold up the keyboard hook, and with it all input
 
     // ---------- out of the way ----------
     int away, idle; // 0: here, 1: tucked behind the edge of the screen until the mouse touches it, 2: gone, for full-screen games and videos
@@ -1314,6 +1314,8 @@ public static class App
         int note = Enumerable.Range(0, heard.Length).OrderByDescending(i => heard[i]).First(); ok(Waves.Edge(note, Waves.Count) <= 1000 && Waves.Edge(note + 1, Waves.Count) >= 1000 && heard[note] == 1 && heard[0] < .2 && heard[Waves.Count - 1] < .2);
         loudest = 0; Waves.Bands(new float[2048], 48000, heard, ref loudest); ok(heard.All(v => v == 0));
         ok(Picker.Hex(Color.FromRgb(52, 199, 89)) == "#34C759" && Settings.Parse("{\"Todos\":[null,{\"Text\":\"a\",\"Done\":true},{\"Text\":\" \"}]}").Todos.Single().Done && Settings.Parse("{\"Todos\":null}").Todos.Count == 0);
+        // an effect that is done must be let go by its shared shader, with its pictures
+        if (Pane.Works) { WeakReference old = null; ((Action)delegate { var on = new Surface(); var fx = new Blob(); old = new WeakReference(fx); on.Dye(fx); on.Dye(null); })(); GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); ok(!old.IsAlive); }
         // forecast
         string wj = "{\"current_units\":{\"wind_speed_10m\":\"mp/h\"},\"current\":{\"time\":\"2026-01-02T10:15\",\"temperature_2m\":4.6,\"apparent_temperature\":1,\"relative_humidity_2m\":80,\"weather_code\":61,\"wind_speed_10m\":9,\"is_day\":1}," +
             "\"hourly\":{\"time\":[\"2026-01-02T09:00\",\"2026-01-02T10:00\",\"2026-01-02T11:00\"],\"temperature_2m\":[1,2,3],\"weather_code\":[0,1,2],\"precipitation_probability\":[0,null,50],\"is_day\":[1,1,1]}," +

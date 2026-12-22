@@ -80,7 +80,7 @@ public class Surface : FrameworkElement
     public Surface() { AddVisualChild(v); IsHitTestVisible = false; }
     protected override int VisualChildrenCount { get { return 1; } }
     protected override Visual GetVisualChild(int i) { return v; }
-    public void Dye(System.Windows.Media.Effects.Effect e) { v.Effect = e; }
+    public void Dye(Lens e) { var was = v.Effect as Lens; if (was == e) return; v.Effect = e; if (was != null) was.Free(); }
     public void Paint(Action<DrawingContext> draw) { using (var dc = v.RenderOpen()) draw(dc); }
 }
 

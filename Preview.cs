@@ -154,6 +154,7 @@ public class Preview : Window
         var t1 = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) }; t1.Tick += delegate { t1.Stop(); if (!Out) { Clear(); row.Opacity = 0; row.CacheMode = null; } }; t1.Start();
     }
     public void Rest() { if (!Out && IsVisible) Hide(); } // while the bar is away
+    protected override void OnClosed(EventArgs e) { glass = null; water.Dye(null); base.OnClosed(e); }
     public void Open(AppItem a, double centre)
     {
         bool fresh = !Out, under = fresh || leaving && home && outward.X < Hidden; Ready(); // under: there is nothing to see of it, so it can start from anywhere

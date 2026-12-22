@@ -285,7 +285,7 @@ public class Fx
         gone = true; if (thumb != IntPtr.Zero) Preview.DwmUnregisterThumbnail(thumb); Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
         behind.ImageSource = lens.ImageSource = null; view.Dye(null); view.Paint(dc => { }); top.Paint(dc => { });
         if (current == this) current = null;
-        if (me != IntPtr.Zero) stage.Dispatcher.BeginInvoke((Action)delegate { if (current != null || stage == null) return; stage.Content = null; stage.Hide(); }, DispatcherPriority.ContextIdle); // once nothing is left on it, so the next time does not begin with this picture
+        if (me != IntPtr.Zero) stage.Dispatcher.BeginInvoke((Action)delegate { if (current != null || stage == null) return; stage.Content = null; stage.Hide(); Dock.Tidy(); }, DispatcherPriority.ContextIdle); // once nothing is left on it, so the next time does not begin with this picture
     }
 
     // The first use compiles all of this, which would show as a hitch; done once, unseen, at startup.

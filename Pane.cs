@@ -7,8 +7,11 @@ using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 
+// A shader is loaded once and shared, and WPF ties every effect that uses it to it for good, with all its pictures. So each must be let go when it is done.
+public abstract class Lens : ShaderEffect { public void Free() { PixelShader = null; } }
+
 // The glass of the bar, drawn by the graphics card (Glass.hlsl).
-public class Pane : ShaderEffect
+public class Pane : Lens
 {
     static bool broken; static PixelShader code; public static PixelShader Water, Drop, Portal, Genie;
     public static bool Works // otherwise the bar draws a plainer glass itself
@@ -61,7 +64,7 @@ public class Pane : ShaderEffect
 }
 
 // What the launch animations are drawn with (Drop.hlsl, Portal.hlsl, Genie.hlsl); the names are those in Drop.hlsl.
-public class Drip : ShaderEffect
+public class Drip : Lens
 {
     static readonly DependencyProperty Sharp = RegisterPixelShaderSamplerProperty("Sharp", typeof(Drip), 1, SamplingMode.Bilinear), Soft = RegisterPixelShaderSamplerProperty("Soft", typeof(Drip), 2, SamplingMode.Bilinear);
     public static readonly DependencyProperty Skin = RegisterPixelShaderSamplerProperty("Skin", typeof(Drip), 3, SamplingMode.Bilinear); // the new window
@@ -76,7 +79,7 @@ public class Drip : ShaderEffect
 }
 
 // The drop an app's preview lives in (Blob.hlsl).
-public class Blob : ShaderEffect
+public class Blob : Lens
 {
     static readonly DependencyProperty Sharp = RegisterPixelShaderSamplerProperty("Sharp", typeof(Blob), 1, SamplingMode.Bilinear), Soft = RegisterPixelShaderSamplerProperty("Soft", typeof(Blob), 2, SamplingMode.Bilinear);
     public static readonly DependencyProperty Size = Pane.Number("Size", typeof(Blob), 0), Map = Pane.Number("Map", typeof(Blob), 1), Body = Pane.Number("Body", typeof(Blob), 2), Neck = Pane.Number("Neck", typeof(Blob), 3), Form = Pane.Number("Form", typeof(Blob), 4),
