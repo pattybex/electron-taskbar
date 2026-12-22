@@ -28,7 +28,7 @@ using Microsoft.Win32;
 using Path = System.IO.Path;
 [assembly: AssemblyTitle("Electron")]
 [assembly: AssemblyProduct("Electron taskbar")]
-[assembly: AssemblyVersion("1.5.2.0")]
+[assembly: AssemblyVersion("1.5.3.0")]
 
 public class GroupApp { public string Id { get; set; } public string Name { get; set; } }
 public class AppGroup
@@ -958,6 +958,7 @@ public partial class Dock : Window
         w.Closed += delegate { settingsWin = null; foreach (var d in All) if (d.kept == null) d.warm.Start(); };
         w.MaxHeight = All.Min(d => d.Area.Height) - BarHeight * 2; // centred, so clear of the bar
 
+        ((TextBlock)w.FindName("Version")).Text = "Electron " + Update.Name(Update.Mine);
         // Filled before the settings are connected, so that each list finds its choice.
         var accents = (ListBox)w.FindName("AccentList");
         foreach (var c in new[] { "#34C759 Green", "#0A84FF Blue", "#BF5AF2 Purple", "#FF375F Pink", "#FF9F0A Orange", "#64D2FF Cyan", "#FFFFFF White" })

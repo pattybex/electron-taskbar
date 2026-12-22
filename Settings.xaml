@@ -17,6 +17,7 @@
   <DockPanel>
     <DockPanel DockPanel.Dock="Left" Width="212" Margin="14,12,0,16">
       <TextBlock x:Name="Saved" DockPanel.Dock="Bottom" Margin="14,0,0,0" FontSize="12.5" Foreground="#A3A3AD" TextWrapping="Wrap" Text="Changes save by themselves" AutomationProperties.LiveSetting="Polite"/>
+      <TextBlock x:Name="Version" DockPanel.Dock="Bottom" Margin="14,8,0,3" FontSize="12.5" FontWeight="SemiBold"/>
       <Grid>
         <Border x:Name="Pill" Height="42" VerticalAlignment="Top" CornerRadius="11" Background="#1CFFFFFF"><Border Width="3" Height="18" CornerRadius="1.5" HorizontalAlignment="Left" Background="{DynamicResource AccentBrush}"/></Border>
         <ListBox x:Name="Pages" Style="{StaticResource Nav}" AutomationProperties.Name="Settings page"/>
