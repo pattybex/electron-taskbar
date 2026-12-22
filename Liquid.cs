@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+// One frame loop for every animation; it only runs while something is moving.
+public static class Loop
+{
+    static readonly List<Func<double, bool>> all = new List<Func<double, bool>>();
+    static double last;
+    // Windows wakes programs every 15 ms unless asked for better, which makes frames uneven. Only asked for while something moves.
+    [System.Runtime.InteropServices.DllImport("winmm")] static extern uint timeBeginPeriod(uint ms);
+    [System.Runtime.InteropServices.DllImport("winmm")] static extern uint timeEndPeriod(uint ms);
+    public static void Run(Func<double, bool> step) // step(seconds) returns false when it has come to rest
+    {
+        if (all.Contains(step)) return;
+        if (all.Count == 0) { last = -1; timeBeginPeriod(1); CompositionTarget.Rendering += Frame; }
+        all.Add(step);
+    }
+    static void Frame(object o, EventArgs e)
+    {
+        double now = ((RenderingEventArgs)e).RenderingTime.TotalSeconds, dt = last < 0 ? .008 : now - last; // when this frame is shown, so movement is even
+        if (dt < .0035) return; // at most about 240 frames a second; WPF can raise the event twice for one frame
+        last = now;
+        foreach (var s in all.ToArray())
+        {
+            bool more = false;
+            try { more = s(Math.Min(.05, dt)); } catch (Exception ex) { App.Log(ex); }
+            if (!more) all.Remove(s);
+        }
+        if (all.Count == 0) { CompositionTarget.Rendering -= Frame; timeEndPeriod(1); }
+    }
+    public static int Steps(double dt) { return Math.Max(1, (int)Math.Ceiling(dt / .004)); } // small steps keep springs stable at any frame rate
+}
+
+// Draws straight into one visual, so a new frame costs no layout pass.
+public class Surface : FrameworkElement
+{
+    readonly DrawingVisual v = new DrawingVisual();
+    public Surface() { AddVisualChild(v); IsHitTestVisible = false; }
+    protected override int VisualChildrenCount { get { return 1; } }
+    protected override Visual GetVisualChild(int i) { return v; }
+    public void Paint(Action<DrawingContext> draw) { using (var dc = v.RenderOpen()) draw(dc); }
+}
+
+// A line of water: neighbouring points pull on each other, so a push travels outwards as a wave.
+public class Ripple
+{
+    public readonly double[] H, V, To;
+    readonly double stiff, pull, damp; readonly bool ring;
+    public Ripple(int n, double stiffness, double tension, double damping, bool closed = false) { ring = closed; H = new double[n]; V = new double[n]; To = new double[n]; stiff = stiffness; pull = tension; damp = damping; }
+    public bool Step(double dt)
+    {
+        int n = H.Length; bool busy = false;
+        for (int i = 0; i < n; i++)
+            V[i] += ((To[i] - H[i]) * stiff + (H[i > 0 ? i - 1 : ring ? n - 1 : 0] + H[i < n - 1 ? i + 1 : ring ? 0 : i] - 2 * H[i]) * pull - V[i] * damp) * dt;
+        for (int i = 0; i < n; i++) { H[i] += V[i] * dt; busy |= Math.Abs(V[i]) > .5 || Math.Abs(H[i]) > .05 && To[i] < .05; }
+        return busy;
+    }
+    public double At(double u) // u is 0..1 along the line
+    {
+        double p = Math.Max(0, Math.Min(1, u)) * (H.Length - 1); int i = Math.Min(H.Length - 2, (int)p);
+        return H[i] + (H[i + 1] - H[i]) * (p - i);
+    }
+    public void Aim(double u, double width, double height) { for (int i = 0; i < To.Length; i++) { double d = (i / (To.Length - 1.0) - u) / width; To[i] = height * Math.Exp(-d * d / 2); } }
+    public void Hit(double u, double width, double speed) { for (int i = 0; i < V.Length; i++) { double d = (i / (V.Length - 1.0) - u) / width; V[i] += speed * Math.Exp(-d * d / 2); } }
+}
+
+public static class Goo
+{
+    public static double Clamp(double v) { return Math.Max(0, Math.Min(1, v)); }
+    public static double Smooth(double t) { t = Clamp(t); return t * t * (3 - 2 * t); }
+    public static T Ice<T>(T f) where T : Freezable { f.Freeze(); return f; }
+
+    public static void Curve(StreamGeometryContext g, Point[] p, bool closed) // smooth line through the points, starting at p[0]
+    {
+        int n = p.Length;
+        for (int i = 0; i < (closed ? n : n - 1); i++)
+        {
+            Point a = closed ? p[(i + n - 1) % n] : p[Math.Max(0, i - 1)], b = p[i], c = p[(i + 1) % n], d = closed ? p[(i + 2) % n] : p[Math.Min(n - 1, i + 2)];
+            g.BezierTo(b + (c - a) / 6, c - (d - b) / 6, c, true, true);
+        }
+    }
+    // n = 2 is an ellipse, higher values get closer to a rectangle; bend(angle) pushes the edge in or out.
+    public static StreamGeometry Blob(Point c, double a, double b, double n, Func<double, double> bend, int count = 72)
+    {
+        a = Math.Max(.5, a); b = Math.Max(.5, b);
+        var p = new Point[count];
+        for (int i = 0; i < count; i++)
+        {
+            double t = i * Math.PI * 2 / count, x = Math.Cos(t), y = Math.Sin(t);
+            double r = Math.Pow(Math.Pow(Math.Abs(x) / a, n) + Math.Pow(Math.Abs(y) / b, n), -1 / n) * (1 + bend(t));
+            p[i] = new Point(c.X + x * r, c.Y + y * r);
+        }
+        var s = new StreamGeometry();
+        using (var g = s.Open()) { g.BeginFigure(p[0], true, true); Curve(g, p, true); }
+        s.Freeze();
+        return s;
+    }
+}
+
+// The body of the dock. Its outline is one closed ring of water: top, ends and corners all give way to the mouse.
+public class LiquidBar : Surface
+{
+    public Brush Fill, Tint, Edge; public double Radius; public bool Down, Loose;
+    readonly Spring wide = new Spring(0); // follows the real width, so the bar stretches when something is added
+    Ripple w; Point[] at; Vector[] side; double[] reach;
+    static readonly Pen inner = Goo.Ice(new Pen(Goo.Ice(new SolidColorBrush(Color.FromArgb(22, 255, 255, 255))), 5));
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo i) { base.OnRenderSizeChanged(i); wide.To = ActualWidth; if (w == null || !IsVisible || !SystemParameters.ClientAreaAnimation) { wide.X = wide.To; wide.V = 0; } else Loop.Run(Step); Lay(); }
+    public void Lay()
+    {
+        double W = wide.X, left = (ActualWidth - W) / 2, H = ActualHeight, r = Math.Max(5, Math.Min(Radius, H / 2)), a = W - 2 * r, b = H - 2 * r, arc = r * Math.PI / 2, all = 2 * a + 2 * b + 4 * arc;
+        if (a < 20) { w = null; return; }
+        int n = (int)(all / 7); var old = w;
+        w = new Ripple(n, 260, 420, Loose ? 12 : 25, true); at = new Point[n]; side = new Vector[n]; reach = new double[n];
+        if (old != null) for (int i = 0; i < n; i++) { int j = i * old.H.Length / n; w.H[i] = old.H[j]; w.V[i] = old.V[j]; w.To[i] = old.To[j]; } // keeps moving
+        for (int i = 0; i < n; i++)
+        {
+            double s = all * i / n; int part = 0; // clockwise from the top left: edge, corner, edge, corner...
+            foreach (var len in new[] { a, arc, b, arc, a, arc, b, arc }) { if (s < len || part == 7) break; s -= len; part++; }
+            double t = part % 2 == 1 ? s / r : 0, x, y; int q = part / 2; Vector o; // o: outwards, for the top edge or the top right corner
+            if (part % 2 == 1) o = new Vector(Math.Sin(t), -Math.Cos(t)); else o = new Vector(0, -1);
+            for (int k = 0; k < q; k++) o = new Vector(-o.Y, o.X);
+            if (part % 2 == 0) { x = q == 0 ? r + s : q == 1 ? W : q == 2 ? W - r - s : 0; y = q == 0 ? 0 : q == 1 ? r + s : q == 2 ? H : H - r - s; }
+            else { x = (q < 2 ? W - r : r) + o.X * r; y = (q == 1 || q == 2 ? H - r : r) + o.Y * r; }
+            double up = 1 - Goo.Smooth(Goo.Clamp((Down ? H - y : y) / H)); // 1 at the free side, 0 at the screen edge
+            at[i] = new Point(left + x, y); side[i] = o; reach[i] = .08 + .92 * up;
+        }
+        for (int k = 0; k < 4; k++) { var was = (Vector[])side.Clone(); for (int i = 0; i < n; i++) side[i] = (was[(i + n - 1) % n] + was[i] * 2 + was[(i + 1) % n]) / 4; } // straight edges flow into the corners
+        Draw();
+    }
+    double Near(int i, double x, double width) { double dx = at[i].X - x, dy = (Down ? ActualHeight - at[i].Y : at[i].Y) * .6; return reach[i] * Math.Exp(-(dx * dx + dy * dy) / (2 * width * width)); }
+    public void Aim(double x, double width, double height) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.To[i] = height == 0 ? 0 : height * Near(i, x, width); Loop.Run(Step); }
+    public void Splash(double x, double speed) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.V[i] += speed * Near(i, x, 16); Loop.Run(Step); }
+    double unseen; // seconds since the outline was last drawn
+    bool Step(double dt)
+    {
+        if (w == null) return false;
+        bool busy = false, stretch = wide.X != wide.To;
+        for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = w.Step(dt / n) | (stretch && wide.Step(dt / n, 300, 33));
+        if (stretch) { Lay(); return true; }
+        if (busy && (unseen += dt) < .007) return true; // soft water at 120 a second looks the same as at 240, for half the work
+        unseen = 0; Draw();
+        return busy;
+    }
+    public void Draw()
+    {
+        if (w == null) return;
+        var p = new Point[at.Length];
+        for (int i = 0; i < p.Length; i++) p[i] = at[i] + side[i] * w.H[i];
+        var s = new StreamGeometry();
+        using (var g = s.Open()) { g.BeginFigure(p[0], true, true); Goo.Curve(g, p, true); }
+        s.Freeze();
+        var pen = Goo.Ice(new Pen(Edge, 1.2));
+        Paint(delegate(DrawingContext dc) { if (Fill != null) dc.DrawGeometry(Fill, null, s); dc.DrawGeometry(Tint, inner, s); dc.DrawGeometry(null, pen, s); });
+    }
+}
