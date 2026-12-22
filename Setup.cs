@@ -56,7 +56,7 @@ public static class Setup
         var w = (Window)XamlReader.Parse(App.Res("Uninstall.xaml")); bool yes = false;
         w.SourceInitialized += delegate { int on = 1; Native.DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(w).Handle, 20, ref on, 4); };
         ((Button)w.FindName("Yes")).Click += delegate { yes = true; w.Close(); };
-        w.ShowDialog();
+        Entrance.Rise(w); w.ShowDialog();
         return yes;
     }
     public static void Leave() // a program cannot delete itself, so a copy in the temporary folder does it once we are gone

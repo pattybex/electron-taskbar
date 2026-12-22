@@ -11,7 +11,7 @@ float4 Phase : register(c4); // and where they are
 float4 Tail  : register(c5); // which way it is moving, how long its tail is, pixels per unit
 float4 Hide  : register(c6); // where the new window is: left, top, right, bottom
 float4 Hue   : register(c7); // colour of the app; how much light it gives off
-float4 View  : register(c8); // the screen: size
+float4 View  : register(c8); // the screen: size; metal only: how far it has flowed
 
 float Far(float2 v) // 0 on the outline
 {
@@ -29,10 +29,14 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 
     float small = min(Drop.z, Drop.w), band = lerp(30, min(small * .85, 54), Form.y), depth = max(0, -d), t = saturate(1 - depth / band);
     float2 by = n * (1 - sqrt(1 - t * t * .98)) * band * 1.35 + v * .16 * Form.y;
+    float2 q = v / Drop.zw;
+#ifdef METAL
+    float3 col = Metal(v * (.35 + .75 * Form.y), n, t, View.z, 1, tex2D(Soft, (p - by * 2) / View.xy).rgb, .72 + .28 * Hue.rgb);
+#else
     float3 sharp = float3(tex2D(Sharp, (p - by * .94) / View.xy).r, tex2D(Sharp, (p - by) / View.xy).g, tex2D(Sharp, (p - by * 1.06) / View.xy).b); // water splits colours a little
     float3 col = lerp(sharp, tex2D(Soft, (p - by) / View.xy).rgb, .9 * smoothstep(.3, .95, t));
-    float2 q = v / Drop.zw;
     col = lerp(col, Hue.rgb, (.14 + .34 * t * t * t) * Form.y);
+#endif
     float side = dot(n, float2(-.447, -.894)), lit = pow(saturate(side), 3) + .6 * pow(saturate(-side), 3);
     col *= 1 - .28 * t * t * (1 - lit);
     col += Hue.rgb * .3 * pow(saturate(dot(q, float2(.35, .8))), 2) * (1 - t) * Form.y; // light gathers on the far side

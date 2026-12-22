@@ -40,13 +40,14 @@ public static class WinKey
         on = action; keep = Hook;
         var t = new Thread(delegate()
         {
+            SetThreadPriority(GetCurrentThread(), 15); // a game that keeps every core busy must not make us answer late; there is next to nothing to do here
             IntPtr hook = SetWindowsHookEx(13, keep, GetModuleHandle(null), 0);
             // Windows drops the hook without a word if it ever answers late, and the key would open the old menu from then on. So put it back regularly.
             var again = new System.Windows.Forms.Timer { Interval = 15000 };
             again.Tick += delegate { UnhookWindowsHookEx(hook); hook = SetWindowsHookEx(13, keep, GetModuleHandle(null), 0); };
             again.Start(); Watch();
             System.Windows.Forms.Application.Run();
-        }) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
+        }) { IsBackground = true };
         t.Start();
     }
     static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -61,25 +62,58 @@ public static class WinKey
         return CallNextHookEx(IntPtr.Zero, n, w, ref k);
     }
     // While a program with administrator rights is in front (Marvel Rivals, Task Manager), Windows keeps the keyboard from us, and the key opens its own menu.
-    // The search box of that menu, a program of its own, gets the focus some 50 ms before anything can be seen. Windows then refuses the focus to everyone,
-    // except to a window that is clicked: so we click one of ours, a dot under the mouse. Its menu then never appears, and ours takes over from the dot.
-    static Native.WinEvent front; static System.Windows.Forms.Form dot;
+    // The search box of that menu, a program of its own, gets the focus some 80 ms before anything can be seen; on a slow PC, or one without Windows Search, the menu is there at once.
+    // Windows then refuses the focus to everyone, except to a window that is clicked: so we click one of ours, a dot under the mouse, or in a corner when the menu
+    // lies over the mouse already. Its menu then closes, or never appears, and ours takes over from the dot.
+    // But that is only the net. A hotkey does reach us, so we hear the press; the release would then open their menu, unless the focus is ours by then:
+    // with the dot in front we get to see the keys again, and all goes as it does anywhere else. Any other key gives the focus back to the game first.
+    sealed class Dot : System.Windows.Forms.Form { protected override void WndProc(ref System.Windows.Forms.Message m) { if (m.Msg == 0x312) Pressed(); base.WndProc(ref m); } }
+    static Native.WinEvent front; static Dot dot; static int took; static IntPtr game;
+    static readonly System.Windows.Forms.Timer sure = new System.Windows.Forms.Timer { Interval = 90 };
     static void Watch()
     {
-        dot = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, ShowInTaskbar = false, Opacity = .01 };
-        dot.MouseDown += delegate { on("instead"); }; dot.Deactivate += delegate { dot.Hide(); };
-        var early = dot.Handle; front = Missed; Native.SetWinEventHook(3, 3, IntPtr.Zero, front, 0, 0, 2);
+        dot = new Dot { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, ShowInTaskbar = false, Opacity = .01 };
+        dot.MouseDown += delegate { sure.Stop(); on("instead"); }; dot.Deactivate += delegate { dot.Hide(); };
+        sure.Tick += delegate { sure.Stop(); dot.Hide(); if (Theirs(Native.GetForegroundWindow())) Shut(); }; // something ate the click
+        RegisterHotKey(dot.Handle, 1, 0x4008, 0x5B); RegisterHotKey(dot.Handle, 2, 0x4008, 0x5C); front = Missed; Native.SetWinEventHook(3, 3, IntPtr.Zero, front, 0, 0, 2); Native.SetWinEventHook(0x8018, 0x8018, IntPtr.Zero, front, 0, 0, 2); // a window got the focus; one became visible, for when the game keeps the focus
+    }
+    static void Pressed()
+    {
+        if (!Enabled || held) return; // nothing kept the key from us
+        game = Native.GetForegroundWindow(); Native.SetWindowPos(dot.Handle, (IntPtr)(-1), -30000, -30000, 5, 5, 0x10); dot.Show(); Native.SetForegroundWindow(dot.Handle);
+        combo = false; held = Down(0x5B) || Down(0x5C); if (!held) Back(); // let go of already: Missed is next
+    }
+    static void Back() { if (Native.GetForegroundWindow() == dot.Handle) Native.SetForegroundWindow(game); dot.Hide(); }
+    static bool Theirs(IntPtr h)
+    {
+        if (Native.Class(h) != "Windows.UI.Core.CoreWindow") return false;
+        uint pid; Native.GetWindowThreadProcessId(h, out pid); return Regex.IsMatch(Native.ExeOf((int)pid), @"\\(SearchHost|SearchApp|StartMenuExperienceHost)\.exe$", RegexOptions.IgnoreCase);
     }
     static void Missed(IntPtr k, uint ev, IntPtr h, int obj, int child, uint th, uint tm)
     {
-        if (!Enabled || Native.Class(h) != "Windows.UI.Core.CoreWindow") return;
-        uint pid; Native.GetWindowThreadProcessId(h, out pid);
-        if (!Regex.IsMatch(Native.ExeOf((int)pid), @"\\(SearchHost|StartMenuExperienceHost)\.exe$", RegexOptions.IgnoreCase)) return;
-        Native.POINT p; Native.GetCursorPos(out p);
-        dot.Show(); Native.SetWindowPos(dot.Handle, (IntPtr)(-1), p.X - 2, p.Y - 2, 5, 5, 0x10);
-        if (WindowFromPoint(p) != dot.Handle) { dot.Hide(); return; } // something lies over it: that must not get the click
-        mouse_event(2, 0, 0, 0, Native.Ours); mouse_event(4, 0, 0, 0, Native.Ours);
+        if (!Enabled || obj != 0 || ev != 3 && Environment.TickCount - took < 1000 || !Theirs(h)) return; // both at once are one opening
+        took = Environment.TickCount; sure.Stop(); Native.POINT p; Native.GetCursorPos(out p); var b = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(p.X, p.Y)).Bounds;
+        foreach (var at in Spots(p, b))
+        {
+            dot.Show(); Native.SetWindowPos(dot.Handle, (IntPtr)(-1), at.X - 2, at.Y - 2, 5, 5, 0x10);
+            if (WindowFromPoint(at) != dot.Handle) continue; // something lies over it: that must not get the click
+            bool away = at.X != p.X || at.Y != p.Y; if (away) { ClipCursor(IntPtr.Zero); SetCursorPos(at.X, at.Y); }
+            mouse_event(2, 0, 0, 0, Native.Ours); mouse_event(4, 0, 0, 0, Native.Ours); if (away) SetCursorPos(p.X, p.Y);
+            sure.Start(); return;
+        }
+        dot.Hide(); Shut();
     }
+    public static Native.POINT[] Spots(Native.POINT mouse, System.Drawing.Rectangle b) // where the click may go, best first: the menu of Windows never reaches all of them
+    {
+        Func<int, int, Native.POINT> at = (x, y) => new Native.POINT { X = x, Y = y }; int l = b.Left + 6, t = b.Top + 6, r = b.Right - 7, d = b.Bottom - 7;
+        return new[] { mouse, at(l, t), at(r, t), at(l, (t + d) / 2), at(r, (t + d) / 2), at(r, d), at(l, d) };
+    }
+    static void Shut() { Native.Keys(0x1B); on("instead"); } // its menu does listen to our keys: Esc closes it
+    [DllImport("user32")] static extern bool ClipCursor(IntPtr r);
+    [DllImport("user32")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+    [DllImport("user32")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("kernel32")] static extern IntPtr GetCurrentThread();
+    [DllImport("kernel32")] static extern bool SetThreadPriority(IntPtr t, int p);
     static bool Handle(int vk, bool down)
     {
         if (vk == 0x5B || vk == 0x5C)
@@ -96,7 +130,7 @@ public static class WinKey
         if (!Down(0x5B) && !Down(0x5C)) { held = false; return false; } // release was missed, e.g. after Win+L
         combo = true;
         string what = mods ? null : vk == 'S' || vk == 'Q' ? "search" : vk == 'N' ? "calendar" : vk == 'A' ? "quick" : null;
-        if (what == null) return false;
+        if (what == null) { if (dot.Visible) Back(); return false; }
         swallowed = vk;
         Fire(what);
         return true;

@@ -65,7 +65,13 @@ public partial class Dock
         on.Paint(delegate(DrawingContext dc) { dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, on.Width, on.Height)); dc.DrawGeometry(null, pen("TrackBrush"), arc(Math.Min(359.9, all))); if (share > .004) dc.DrawGeometry(null, pen("AccentBrush"), arc(Math.Min(359.9, all * Goo.Clamp(share)))); });
     }
     static bool Copy(string text) { for (int i = 0; i < 6; i++) try { Clipboard.SetDataObject(text, true); return true; } catch (ExternalException) { System.Threading.Thread.Sleep(15); } return false; } // another program can have it open just now
-    static Color? picked;
+    static Color? picked; static readonly Brush sip = Goo.Ice(new LinearGradientBrush(Color.FromRgb(120, 208, 255), Color.FromRgb(36, 132, 246), 90));
+    public static readonly Dictionary<string, int[]> Feasts = new Dictionary<string, int[]> { { "New Year", new[] { 1, 1 } }, { "Valentine's Day", new[] { 2, 14 } }, { "First day of summer", new[] { 6, 21 } }, { "Halloween", new[] { 10, 31 } }, { "Christmas", new[] { 12, 25 } } };
+    public static KeyValuePair<string, DateTime> Due(string what, DateTime today) // the next time that day comes round; a day of one's own that is over gives way to the new year
+    {
+        DateTime d; int cut = what.IndexOf('|'); if (cut > 0 && DateTime.TryParseExact(what.Substring(0, cut), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d) && d >= today) return new KeyValuePair<string, DateTime>(what.Substring(cut + 1), d);
+        if (!Feasts.ContainsKey(what)) what = "New Year"; d = new DateTime(today.Year, Feasts[what][0], Feasts[what][1]); return new KeyValuePair<string, DateTime>(what, d < today ? d.AddYears(1) : d);
+    }
 
     bool Extra(Widget w, string id, bool preview, double h, double f)
     {
@@ -239,6 +245,69 @@ public partial class Dock
                 two(chip, 70, "Colour picker (click, then click anywhere on the screen)", delegate { Picker.Open(scr, PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11, delegate(Color c) { picked = c; Copy(Picker.Hex(c)); Fresh("pick"); }); });
                 Menu(w.View, delegate { var c = picked ?? Colors.White; return new[] { Picker.Hex(c), "rgb(" + c.R + ", " + c.G + ", " + c.B + ")" }.Select(t => Entry("Copy " + t, delegate { Copy(t); })).ToList(); });
                 w.Update = delegate { var c = picked; a.Text = c == null ? "Pick" : Picker.Hex(c.Value); b.Text = c == null ? "Colour picker" : "Copied"; chip.Background = c == null ? (Brush)Goo.Ice(new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromRgb(255, 69, 58), 0), new GradientStop(Color.FromRgb(255, 214, 10), .35), new GradientStop(Color.FromRgb(52, 199, 89), .65), new GradientStop(Color.FromRgb(10, 132, 255), 1) }, 45)) : Goo.Ice(new SolidColorBrush(c.Value)); };
+                return true;
+            case "count":
+                var ring = new Surface { Width = h * .52, Height = h * .52, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 3, 0) }; a.TextTrimming = b.TextTrimming = TextTrimming.CharacterEllipsis;
+                two(ring, 82, "Countdown (click to choose the day)", delegate
+                {
+                    Action<string> to = v => { S.Count = v; Save(); Fresh("count"); }; string from = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    var all = Feasts.Keys.OrderBy(k => Due(k, DateTime.Today).Value).Select(k => Entry((S.Count == k ? "\u2713  " : "     ") + k, delegate { to(k); })).ToList();
+                    foreach (var e in S.Events.Where(e => string.CompareOrdinal(e.Key, from) >= 0).OrderBy(e => e.Key, StringComparer.Ordinal).SelectMany(e => e.Value.Select(x => e.Key + "|" + x)).Take(8)) { var it = e; all.Add(Entry((S.Count == it ? "\u2713  " : "     ") + it.Substring(11), delegate { to(it); })); }
+                    all.Add(Entry("     Another day: write it in the calendar", delegate { Toggle("calendar"); })); OpenMenu(w.View, all);
+                });
+                w.Update = delegate { var due = Due(S.Count, DateTime.Today); int days = (due.Value - DateTime.Today).Days; a.Text = days == 0 ? "Today" : days == 1 ? "1 day" : days + " days"; b.Text = due.Key; Dial(ring, 1 - Math.Min(days, 365) / 365.0, 0, 3.2); };
+                return true;
+            case "water":
+                var cup1 = new Surface { Width = h * .4, Height = h * .56, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 5, 0) }; Spring full1 = new Spring(preview ? .6 : -1), slop = new Spring(0); double rolls = 0;
+                Action draw = delegate
+                {
+                    double gw = cup1.Width, gh = cup1.Height, wet = gh - 2 - (gh - 6) * Goo.Clamp(full1.X); var wall = new StreamGeometry(); using (var c = wall.Open()) { c.BeginFigure(new Point(1, 1), true, false); c.LineTo(new Point(gw * .16, gh - 3), true, true); c.ArcTo(new Point(gw * .16 + 2.5, gh - 1), new Size(3, 3), 0, false, SweepDirection.Counterclockwise, true, true); c.LineTo(new Point(gw * .84 - 2.5, gh - 1), true, true); c.ArcTo(new Point(gw * .84, gh - 3), new Size(3, 3), 0, false, SweepDirection.Counterclockwise, true, true); c.LineTo(new Point(gw - 1, 1), true, true); }
+                    var sea = new StreamGeometry(); using (var c = sea.Open()) { c.BeginFigure(new Point(0, gh), true, true); for (int i = 0; i <= 12; i++) c.LineTo(new Point(gw * i / 12, wet + 3 * Math.Tanh(slop.X / 3) * (Math.Cos(Math.PI * i / 12) + .4 * Math.Sin(2 * Math.PI * i / 12 + rolls))), false, true); c.LineTo(new Point(gw, gh), false, false); }
+                    var edge = Goo.Ice(new Pen(((Brush)Application.Current.Resources["SubBrush"]).CloneCurrentValue(), 1.4) { LineJoin = PenLineJoin.Round }); cup1.Paint(delegate(DrawingContext dc) { if (full1.X > .01) { dc.PushClip(Goo.Ice(wall)); dc.DrawGeometry(sip, null, Goo.Ice(sea)); dc.Pop(); } dc.DrawGeometry(null, edge, wall); });
+                };
+                Func<double, bool> swirl = delegate(double dt) { bool on = false; for (int i = 0, n = Loop.Steps(dt); i < n; i++) on = full1.Step(dt / n, 90, 15) | slop.Step(dt / n, 210, 5.5); rolls += dt * 7; draw(); return on && !gone; };
+                Action<int> sipped = delegate(int by) { string now1 = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); S.Drinks = Math.Max(0, (S.DrinkDay == now1 ? S.Drinks : 0) + by); S.DrinkDay = now1; Save(); Fresh("water"); };
+                two(cup1, 86, "Water tracker (click for every glass you drink)", delegate { sipped(1); });
+                Menu(w.View, () => new[] { Entry("Take one glass off", delegate { sipped(-1); }), Entry("Start again", delegate { sipped(-9999); }) }.Concat(new[] { 6, 8, 10, 12 }.Select(g => Entry((S.DrinkGoal == g ? "\u2713  " : "     ") + g + " glasses a day", delegate { S.DrinkGoal = g; Save(); Fresh("water"); }))).ToList());
+                w.Update = delegate
+                {
+                    int had = preview ? 5 : S.DrinkDay == DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ? S.Drinks : 0; double level1 = Math.Min(1, (double)had / S.DrinkGoal); a.Text = had + " of " + S.DrinkGoal; b.Text = had >= S.DrinkGoal ? "Goal reached" : "Glasses today";
+                    if (full1.To == level1) { if (preview) draw(); return; } bool first = full1.To < 0; full1.To = level1; if (first || !w.View.IsVisible || !SystemParameters.ClientAreaAnimation) { full1.X = level1; draw(); return; } slop.Push(38); Loop.Run(swirl);
+                };
+                return true;
+            case "sun":
+                var sky = new Surface { Width = 50, Height = h * .56, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0) }; string drawn = null; a.Width = b.Width = 56 * f / 11;
+                w.View = Open(Pair(sky, a, b), id, "Sunrise and sunset", "weather", preview);
+                w.Update = delegate
+                {
+                    var x = Forecast; var now1 = x == null ? DateTime.Now : DateTime.Now + x.Ahead; DateTime dawn = x == null ? DateTime.Today.AddHours(7) : x.Sunrise, dusk = x == null ? DateTime.Today.AddHours(19) : x.Sunset; bool light = now1 >= dawn && now1 < dusk, none = x == null && !preview;
+                    a.Text = none ? string.IsNullOrWhiteSpace(S.City) ? "Set a city" : "Offline" : (light ? dusk : now1 < dawn || x == null ? dawn : x.Tomorrow).ToString("t"); b.Text = none ? "Sun" : light ? "Sunset" : "Sunrise"; double way1 = Goo.Clamp((now1 - dawn).TotalMinutes / Math.Max(1, (dusk - dawn).TotalMinutes)); string key = light + " " + Math.Round(way1 * 200) + S.Style; if (key == drawn) return; drawn = key;
+                    double sw = sky.Width, sh = sky.Height, r = Math.Min(sw / 2 - 4, sh - 9), cx = sw / 2, foot = sh - 4; Func<double, Point> at1 = k => new Point(cx - r * Math.Cos(k * Math.PI), foot - r * Math.Sin(k * Math.PI)); var dim = (Brush)Application.Current.Resources["TrackBrush"]; var gold = B("#FFC93C");
+                    Func<double, double, Geometry> arc = delegate(double k0, double k1) { var g = new StreamGeometry(); using (var c = g.Open()) { c.BeginFigure(at1(k0), false, false); c.ArcTo(at1(k1), new Size(r, r), 0, false, SweepDirection.Clockwise, true, true); } return Goo.Ice(g); };
+                    sky.Paint(delegate(DrawingContext dc)
+                    {
+                        dc.DrawLine(new Pen(dim, 1.5), new Point(0, foot), new Point(sw, foot)); dc.DrawGeometry(null, new Pen(dim, 2.2), arc(0, 1)); if (!light) { Weather.Icon(dc, 0, false, new Rect(cx - r * .55, foot - r * .95, r * 1.1, r * 1.1)); return; }
+                        if (way1 > .01) dc.DrawGeometry(null, new Pen(gold, 2.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, arc(0, way1)); dc.DrawEllipse(B("#40FFC93C"), null, at1(way1), 6.5, 6.5); dc.DrawEllipse(gold, null, at1(way1), 3.8, 3.8);
+                    });
+                };
+                return true;
+            case "busy":
+                var face = new Image { Width = S.IconSize * .8, Height = S.IconSize * .8, Margin = new Thickness(8, 0, 5, 0) }; RenderOptions.SetBitmapScalingMode(face, BitmapScalingMode.Linear); a.TextTrimming = b.TextTrimming = TextTrimming.CharacterEllipsis; bool counting = false; int turns = 0;
+                two(face, 96, "Busiest app: what uses your PC the most right now (click for Task Manager)", delegate { Apps.Launch("taskmgr.exe", "Task Manager"); }); a.Text = "..."; b.Text = "Busiest app";
+                Action<Hog.App> found1 = delegate(Hog.App p) { if (p == null) return; a.Text = p.Name; b.Text = Math.Round(p.Cpu * 100) + "% CPU, " + Bytes(p.Memory); if (p.Path == "") face.Source = null; else Apps.IconInto(new AppEntry { Id = p.Path, Shell = p.Path, Name = p.Name }, face); };
+                if (preview) { found1(new Hog.App { Name = "Your game", Cpu = .31, Memory = 3.4e9, Path = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe") }); return true; }
+                w.Update = delegate { if (counting || turns++ % 2 != 0) return; counting = true; Task.Run(delegate { Hog.App p = null; try { p = Hog.Read(); } catch (Exception e) { App.Log(e); } Dispatcher.BeginInvoke((Action)delegate { counting = false; if (!gone) found1(p); }); }); };
+                return true;
+            case "bright":
+                var bulb = Glyph("\uE706", h * .38); a.Width = 36 * f / 11; a.TextAlignment = TextAlignment.Right; var beam = level(64); beam.VerticalAlignment = VerticalAlignment.Center; var line1 = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 10, 0) };
+                line1.Children.Add(bulb); line1.Children.Add(beam); line1.Children.Add(a); int lit = preview ? 70 : -1, sent = -1; bool sending = false, known1 = preview; var asked = DateTime.MinValue; var spot = new Native.POINT { X = scr.X + scr.Width / 2, Y = scr.Y + scr.Height / 2 };
+                Action see = delegate { a.Text = lit < 0 ? known1 ? "None" : "..." : lit + "%"; Ease((FrameworkElement)beam.Child, 64 * Math.Max(0, lit) / 100.0); line1.Opacity = lit < 0 && known1 ? .5 : 1; };
+                Action send = null; send = delegate { if (sending || lit == sent) return; sending = true; int v = lit; Task.Run(delegate { Lamp.Set(spot, v); Dispatcher.BeginInvoke((Action)delegate { sending = false; sent = v; send(); }); }); }; // a screen takes a moment, so only the last of many turns of the wheel is sent
+                Action<int> dim1 = delegate(int v) { if (lit < 0) return; lit = Math.Max(0, Math.Min(100, v)); see(); send(); };
+                Action read = delegate { if (preview || sending || (DateTime.Now - asked).TotalSeconds < 10) return; asked = DateTime.Now; Task.Run(delegate { int v = Lamp.Read(spot); Dispatcher.BeginInvoke((Action)delegate { if (sending || gone) return; known1 = true; lit = sent = v; see(); }); }); };
+                w.View = Tile(line1, "Screen brightness (scroll to change, click to choose)", delegate { if (lit < 0) Apps.Launch("ms-settings:display", "Display settings"); else OpenMenu(w.View, new[] { 100, 75, 50, 25, 0 }.Select(v => Entry(v + "%", delegate { dim1(v); })).ToList()); });
+                w.View.MouseWheel += delegate(object o, MouseWheelEventArgs e) { dim1(lit + (e.Delta > 0 ? 5 : -5)); }; w.View.MouseEnter += delegate { read(); }; see();
+                w.Update = delegate { if (!known1) read(); }; // later only when the mouse comes to it: asking a screen all the time would be a waste
                 return true;
             case "shot": w.View = Tile(icon("\uE722"), "Take a screenshot", delegate { Native.Keys(0x5B, 0x10, 0x53); }); return true;
             case "desktop": w.View = Tile(icon("\uE7F4"), "Show the desktop", delegate { Native.Keys(0x5B, 0x44); }); return true;

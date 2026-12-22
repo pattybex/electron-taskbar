@@ -126,10 +126,10 @@
   </Style>
 
   <Style TargetType="ScrollBar">
-    <Setter Property="Width" Value="10"/>
+    <Setter Property="Width" Value="9"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
       <Track x:Name="PART_Track" IsDirectionReversed="True"><Track.Thumb><Thumb><Thumb.Template><ControlTemplate>
-        <Border Background="#55555C" CornerRadius="3" Margin="2,4"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track>
+        <Border x:Name="B" Background="#5C8A8A94" CornerRadius="2.5" Margin="2,4"/><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#A89A9AA4"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
 

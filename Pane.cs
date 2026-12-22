@@ -8,12 +8,12 @@ using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 
 // A shader is loaded once and shared, and WPF ties every effect that uses it to it for good, with all its pictures. So each must be let go when it is done.
-public abstract class Lens : ShaderEffect { public void Free() { PixelShader = null; } }
+public abstract class Lens : ShaderEffect { public void Free() { PixelShader = null; } protected void Use(PixelShader s) { if (PixelShader != s) PixelShader = s; } }
 
 // The glass of the bar, drawn by the graphics card (Glass.hlsl).
 public class Pane : Lens
 {
-    static bool broken; static PixelShader code; public static PixelShader Water, Drop, Portal, Genie;
+    static bool broken; static PixelShader code, steel; public static PixelShader Water, Drop, Portal, Genie, Hole, Burn, SteelWater, SteelDrop; public const double Lap = 20 * Math.PI; // steel: the same in liquid metal, which looks as it did once it has flowed this far
     public static bool Works // otherwise the bar draws a plainer glass itself
     {
         get
@@ -22,7 +22,7 @@ public class Pane : Lens
             if (code != null) return true;
             try
             {
-                Water = Load("Drop.ps"); Drop = Load("Blob.ps"); Portal = Load("Portal.ps"); Genie = Load("Genie.ps"); code = Load("Glass.ps");
+                Water = Load("Drop.ps"); Drop = Load("Blob.ps"); Portal = Load("Portal.ps"); Genie = Load("Genie.ps"); Hole = Load("Hole.ps"); Burn = Load("Burn.ps"); steel = Load("GlassMetal.ps"); SteelWater = Load("DropMetal.ps"); SteelDrop = Load("BlobMetal.ps"); code = Load("Glass.ps");
                 PixelShader.InvalidPixelShaderEncountered += delegate { broken = true; foreach (var d in Dock.All) d.Paint(); };
             }
             catch (Exception e) { App.Log(e); broken = true; }
@@ -50,6 +50,7 @@ public class Pane : Lens
         PixelShader = code; SetValue(Wave, new ImageBrush(line));
         foreach (var p in new[] { Sharp, Soft, Wave, Size, Shape, Map, Tint, Look, Neck, Own }) UpdateShaderValue(p);
     }
+    public void Cast(bool metal) { Use(metal ? steel : code); }
     public void Behind(BitmapSource sharp, BitmapSource soft) { SetValue(Sharp, Goo.Ice(new ImageBrush(sharp))); SetValue(Soft, Goo.Ice(new ImageBrush(soft))); }
     public void Outline(Ripple w, double range) // three slightly different roundings: together finer than one byte
     {
@@ -63,7 +64,7 @@ public class Pane : Lens
     public static double Range(double room) { return room + Low; }
 }
 
-// What the launch animations are drawn with (Drop.hlsl, Portal.hlsl, Genie.hlsl); the names are those in Drop.hlsl.
+// What the launch animations are drawn with (Drop.hlsl, Portal.hlsl, Genie.hlsl, Hole.hlsl, Burn.hlsl); the names are those in Drop.hlsl.
 public class Drip : Lens
 {
     static readonly DependencyProperty Sharp = RegisterPixelShaderSamplerProperty("Sharp", typeof(Drip), 1, SamplingMode.Bilinear), Soft = RegisterPixelShaderSamplerProperty("Soft", typeof(Drip), 2, SamplingMode.Bilinear);
@@ -84,8 +85,9 @@ public class Blob : Lens
     static readonly DependencyProperty Sharp = RegisterPixelShaderSamplerProperty("Sharp", typeof(Blob), 1, SamplingMode.Bilinear), Soft = RegisterPixelShaderSamplerProperty("Soft", typeof(Blob), 2, SamplingMode.Bilinear);
     public static readonly DependencyProperty Size = Pane.Number("Size", typeof(Blob), 0), Map = Pane.Number("Map", typeof(Blob), 1), Body = Pane.Number("Body", typeof(Blob), 2), Neck = Pane.Number("Neck", typeof(Blob), 3), Form = Pane.Number("Form", typeof(Blob), 4),
         Tint = Pane.Number("Tint", typeof(Blob), 5), Foot = Pane.Number("Foot", typeof(Blob), 6), Hue = Pane.Number("Hue", typeof(Blob), 7), Look = Pane.Number("Look", typeof(Blob), 8), Lie = Pane.Number("Lie", typeof(Blob), 9), Swing = Pane.Number("Swing", typeof(Blob), 10), Turn = Pane.Number("Turn", typeof(Blob), 11),
-        X1 = Pane.Number("X1", typeof(Blob), 12), Y1 = Pane.Number("Y1", typeof(Blob), 13), R1 = Pane.Number("R1", typeof(Blob), 14), X2 = Pane.Number("X2", typeof(Blob), 15), Y2 = Pane.Number("Y2", typeof(Blob), 16), R2 = Pane.Number("R2", typeof(Blob), 17);
-    public Blob() { PixelShader = Pane.Drop; foreach (var p in new[] { Sharp, Soft, Size, Map, Body, Neck, Form, Tint, Foot, Hue, Look, Lie, Swing, Turn, X1, Y1, R1, X2, Y2, R2 }) UpdateShaderValue(p); }
+        X1 = Pane.Number("X1", typeof(Blob), 12), Y1 = Pane.Number("Y1", typeof(Blob), 13), R1 = Pane.Number("R1", typeof(Blob), 14), X2 = Pane.Number("X2", typeof(Blob), 15), Y2 = Pane.Number("Y2", typeof(Blob), 16), R2 = Pane.Number("R2", typeof(Blob), 17), More = Pane.Number("More", typeof(Blob), 18), Flow = Pane.Number("Flow", typeof(Blob), 19);
+    public Blob() { PixelShader = Pane.Drop; foreach (var p in new[] { Sharp, Soft, Size, Map, Body, Neck, Form, Tint, Foot, Hue, Look, Lie, Swing, Turn, X1, Y1, R1, X2, Y2, R2, More, Flow }) UpdateShaderValue(p); }
+    public void Cast(bool metal) { Use(metal ? Pane.SteelDrop : Pane.Drop); }
     public void Behind(BitmapSource sharp, BitmapSource soft) { SetValue(Sharp, Goo.Ice(new ImageBrush(sharp))); SetValue(Soft, Goo.Ice(new ImageBrush(soft))); }
     public void Set(DependencyProperty p, double x, double y, double z, double w) { SetValue(p, new Point4D(x, y, z, w)); }
     public void Set(DependencyProperty p, Color c) { Set(p, c.R / 255.0, c.G / 255.0, c.B / 255.0, c.A / 255.0); }

@@ -14,7 +14,75 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-// What stands behind the bigger widgets: sound waves, volume mixer, graphics card, to-do list, colour picker.
+// What stands behind the bigger widgets: sound waves, volume mixer, graphics card, busiest app, screen brightness, to-do list, colour picker.
+
+// Which app uses the processor the most, all its processes together. Windows hands over the list in one go, which takes a few milliseconds; asking every process by itself would take many times that.
+public static class Hog
+{
+    public class App { public string Name, Path; public double Cpu, Memory; public long Time; public int Pid; }
+    [DllImport("ntdll")] static extern int NtQuerySystemInformation(int what, IntPtr buf, int len, out int need);
+    static Dictionary<string, long> before = new Dictionary<string, long>(); static long then; static readonly Dictionary<string, string> names = new Dictionary<string, string>(); static readonly object one = new object(); static App last; static int room = 1 << 19; static readonly int seat = Process.GetCurrentProcess().SessionId;
+    static readonly HashSet<string> parts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "dwm.exe", "csrss.exe", "winlogon.exe", "fontdrvhost.exe", "ctfmon.exe", "sihost.exe", "taskhostw.exe" }; // Windows itself
+    public static List<App> List() // of the one who is signed in; Cpu is still 0
+    {
+        for (; ; )
+        {
+            int need; IntPtr b = Marshal.AllocHGlobal(room);
+            try
+            {
+                int r = NtQuerySystemInformation(5, b, room, out need); if (r == unchecked((int)0xC0000004)) { room = need + 65536; continue; } if (r != 0) return new List<App>();
+                var all = new Dictionary<string, App>(StringComparer.OrdinalIgnoreCase); int me = seat;
+                for (IntPtr p = b; ; p += Marshal.ReadInt32(p))
+                {
+                    int len = Marshal.ReadInt16(p, 56) / 2; IntPtr s = Marshal.ReadIntPtr(p, 64);
+                    if (len > 0 && s != IntPtr.Zero && Marshal.ReadInt32(p, 100) == me)
+                    {
+                        string n = Marshal.PtrToStringUni(s, len); App a; if (!parts.Contains(n)) { if (!all.TryGetValue(n, out a)) all[n] = a = new App { Name = n }; a.Time += Marshal.ReadInt64(p, 40) + Marshal.ReadInt64(p, 48); double m = Marshal.ReadInt64(p, 8); if (m >= a.Memory / 2) a.Pid = (int)Marshal.ReadIntPtr(p, 80); a.Memory += m; }
+                    }
+                    if (Marshal.ReadInt32(p) == 0) return all.Values.ToList();
+                }
+            }
+            finally { Marshal.FreeHGlobal(b); }
+        }
+    }
+    public static App Read() // null the first time: it takes two looks to see who is busy
+    {
+        lock (one)
+        {
+            long now = DateTime.UtcNow.Ticks, gap = now - then; if (gap < TimeSpan.TicksPerSecond) return last; // two bars can ask at once
+            var all = List(); foreach (var a in all) { long was; if (before.TryGetValue(a.Name, out was)) a.Cpu = Math.Max(0, Math.Min(1, (double)(a.Time - was) / gap / Environment.ProcessorCount)); }
+            bool first = then == 0; then = now; before = all.ToDictionary(a => a.Name, a => a.Time, StringComparer.OrdinalIgnoreCase); if (first || all.Count == 0) return null;
+            last = all.OrderByDescending(a => a.Cpu + a.Memory / 2e12).First(); last.Path = Native.ExeOf(last.Pid); // when all is quiet, the one with the most memory
+            string nice; if (!names.TryGetValue(last.Name, out nice)) { nice = null; try { if (last.Path != "") nice = FileVersionInfo.GetVersionInfo(last.Path).FileDescription; } catch (FileNotFoundException) { } names[last.Name] = nice = string.IsNullOrWhiteSpace(nice) ? System.IO.Path.GetFileNameWithoutExtension(last.Name) : nice.Trim(); }
+            last.Name = nice; return last;
+        }
+    }
+}
+
+// The brightness of a screen itself, over its cable. Most screens on a desk can do it; the built-in one of a laptop cannot be reached this way.
+public static class Lamp
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SCREEN { public IntPtr H; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Name; }
+    [DllImport("user32")] static extern IntPtr MonitorFromPoint(Native.POINT p, int how);
+    [DllImport("dxva2")] static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr m, out int n);
+    [DllImport("dxva2", CharSet = CharSet.Unicode)] static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr m, int n, [Out] SCREEN[] all);
+    [DllImport("dxva2")] static extern bool DestroyPhysicalMonitors(int n, SCREEN[] all);
+    [DllImport("dxva2")] static extern bool GetMonitorBrightness(IntPtr h, out uint least, out uint now, out uint most);
+    [DllImport("dxva2")] static extern bool SetMonitorBrightness(IntPtr h, uint v);
+    static readonly object one = new object();
+    static int Ask(Native.POINT at, int set) // in percent; -1: this screen cannot do it
+    {
+        lock (one)
+        {
+            var m = MonitorFromPoint(at, 2); int n; if (!GetNumberOfPhysicalMonitorsFromHMONITOR(m, out n) || n < 1) return -1;
+            var all = new SCREEN[n]; if (!GetPhysicalMonitorsFromHMONITOR(m, n, all)) return -1;
+            try { uint lo, now, hi; if (!GetMonitorBrightness(all[0].H, out lo, out now, out hi) || hi <= lo) return -1; if (set < 0) return (int)Math.Round(100.0 * (now - lo) / (hi - lo)); return SetMonitorBrightness(all[0].H, lo + (uint)Math.Round((hi - lo) * set / 100.0)) ? set : -1; }
+            finally { DestroyPhysicalMonitors(n, all); }
+        }
+    }
+    public static int Read(Native.POINT at) { return Ask(at, -1); }
+    public static void Set(Native.POINT at, int percent) { Ask(at, percent); }
+}
 
 // What the PC is playing, as bars. It only listens while something plays, as an open sound stream keeps a PC from going to sleep; nothing is kept.
 public static class Waves

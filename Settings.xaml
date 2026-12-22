@@ -129,9 +129,13 @@
             <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ListBox.ItemsPanel>
           </ListBox>
           <TextBlock Style="{StaticResource H}" Text="When a menu opens"/>
-          <ListBox x:Name="PanelList" Style="{StaticResource Choices}" SelectedValue="{Binding PanelFx}" AutomationProperties.Name="Animation when a menu opens"/>
+          <ListBox x:Name="PanelList" Style="{StaticResource Choices}" SelectedValue="{Binding PanelFx}" AutomationProperties.Name="Animation when a menu opens">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+          </ListBox>
           <TextBlock Style="{StaticResource H}" Text="When you point at an app"/>
-          <ListBox x:Name="HoverList" Style="{StaticResource Choices}" SelectedValue="{Binding HoverFx}" AutomationProperties.Name="Animation when you point at an app"/>
+          <ListBox x:Name="HoverList" Style="{StaticResource Choices}" SelectedValue="{Binding HoverFx}" AutomationProperties.Name="Animation when you point at an app">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+          </ListBox>
           <Border Style="{StaticResource Group}">
             <CheckBox IsChecked="{Binding Liquid}" AutomationProperties.Name="Liquid taskbar">
               <StackPanel Margin="0,9"><TextBlock Text="Liquid taskbar"/><TextBlock Style="{StaticResource Sub}" Text="The outline of the bar moves with your mouse."/></StackPanel>

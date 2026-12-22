@@ -86,7 +86,7 @@ public class Weather
 {
     public class Hour { public DateTime Time; public double Temp, Rain; public int Code; public bool Day; }
     public class Daily { public DateTime Date; public double Min, Max, Rain; public int Code; }
-    public string City; public double Temp, Feels, Humidity, Wind; public int Code; public bool Day; public string WindUnit; public DateTime Sunrise, Sunset, At;
+    public string City; public double Temp, Feels, Humidity, Wind; public int Code; public bool Day; public string WindUnit; public DateTime Sunrise, Sunset, Tomorrow, At; public TimeSpan Ahead; // Tomorrow: the next sunrise; Ahead: how much later it is there
     public List<Hour> Hours = new List<Hour>(); public List<Daily> Days = new List<Daily>();
 
     public static Weather Parse(string json, string city)
@@ -106,7 +106,7 @@ public class Weather
         }
         for (int i = 0; i < ((IList)y["time"]).Count; i++)
             w.Days.Add(new Daily { Date = time(cell(y, "time", i)), Max = num(cell(y, "temperature_2m_max", i)), Min = num(cell(y, "temperature_2m_min", i)), Rain = num(cell(y, "precipitation_probability_max", i)), Code = (int)num(cell(y, "weather_code", i)) });
-        w.Sunrise = time(cell(y, "sunrise", 0)); w.Sunset = time(cell(y, "sunset", 0));
+        w.Sunrise = time(cell(y, "sunrise", 0)); w.Sunset = time(cell(y, "sunset", 0)); w.Tomorrow = w.Days.Count > 1 ? time(cell(y, "sunrise", 1)) : w.Sunrise.AddDays(1); w.Ahead = TimeSpan.FromSeconds(num(d["utc_offset_seconds"])) - TimeZoneInfo.Local.GetUtcOffset(DateTime.Now);
         return w;
     }
     public static string Words(int c, bool day)
@@ -161,6 +161,7 @@ public partial class Dock
             case "zone": return "World clock"; case "timer": return "Timer"; case "stopwatch": return "Stopwatch"; case "note": return "Note"; case "graph": return "CPU graph"; case "net": return "Internet speed"; case "disk": return "Drive space"; case "battery": return "Battery";
             case "volume": return "Volume"; case "mic": return "Microphone"; case "awake": return "Keep awake"; case "bin": return "Recycle Bin"; case "shot": return "Screenshot"; case "desktop": return "Show desktop";
             case "waves": return "Sound waves"; case "mixer": return "Volume mixer"; case "output": return "Sound output"; case "gpu": return "Graphics card"; case "ping": return "Ping"; case "todo": return "To-do list"; case "pick": return "Colour picker";
+            case "count": return "Countdown"; case "water": return "Water tracker"; case "sun": return "Sunrise and sunset"; case "busy": return "Busiest app"; case "bright": return "Screen brightness";
         }
         return id;
     }
@@ -201,7 +202,7 @@ public partial class Dock
             Border cpu, ram; TextBlock cpuText, ramText;
             Meter(g, 0, "CPU", f, out cpu, out cpuText); Meter(g, 1, "RAM", f, out ram, out ramText);
             w.View = Open(g, id, "CPU and memory", "system", preview);
-            w.Update = delegate { cpu.Width = 54 * Cpu; cpuText.Text = Math.Round(Cpu * 100) + "%"; ram.Width = 54 * Ram / 100.0; ramText.Text = Ram + "%"; };
+            w.Update = delegate { Ease(cpu, 54 * Cpu); cpuText.Text = Math.Round(Cpu * 100) + "%"; Ease(ram, 54 * Ram / 100.0); ramText.Text = Ram + "%"; };
         }
         else if (id == "media" || id == "playing")
         {
@@ -283,7 +284,7 @@ public partial class Dock
             w.View = Open(pair, id, "Claude usage", "ai", preview);
             Action<AiUsage.Limit, Border, TextBlock> show = delegate(AiUsage.Limit l, Border fill, TextBlock t)
             {
-                fill.Width = l == null ? 0 : 54 * Goo.Clamp(l.Used / 100); t.Text = l == null ? "-" : Math.Round(l.Used) + "%";
+                Ease(fill, l == null ? 0 : 54 * Goo.Clamp(l.Used / 100)); t.Text = l == null ? "-" : Math.Round(l.Used) + "%";
                 if (l != null && l.Used >= 90) fill.Background = B("#FF453A"); else fill.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
             };
             w.Update = delegate

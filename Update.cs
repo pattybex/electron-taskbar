@@ -93,8 +93,10 @@ public class Notice : Window
         bool busy = false; for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = y.Step(dt / n, 300, 34);
         if (!SystemParameters.ClientAreaAnimation) { y.X = 0; busy = false; }
         all.Opacity = 1 - Goo.Clamp(y.X); Native.SetWindowPos(hwnd, (IntPtr)(-1), left, (int)Math.Round((top + way * 46 * y.X) * dpi), 0, 0, 0x11);
+        if (y.To == 1 && (y.X > .97 || !busy)) { Close(); return false; }
         return busy;
     }
+    public void Leave() { y.To = 1; Loop.Run(Rise); }
     public void Say(string head, string body, params KeyValuePair<string, Action>[] choices)
     {
         title.Text = head; text.Text = body; buttons.Children.Clear(); AutomationProperties.SetName(this, head + ". " + body);
@@ -145,7 +147,7 @@ public partial class Dock
             new KeyValuePair<string, Action>("Update now", InstallUpdate), new KeyValuePair<string, Action>("Later", delegate { quiet = DateTime.Now.AddDays(1); HideNotice(); }));
         notice.Show();
     }
-    void HideNotice() { if (notice != null && !updating) { notice.Close(); notice = null; } }
+    void HideNotice() { if (notice != null && !updating) { notice.Leave(); notice = null; } }
     async void InstallUpdate()
     {
         if (found == null || updating) return;

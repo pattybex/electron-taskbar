@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
@@ -34,7 +35,7 @@ public class Pop
 {
     public static string Kind = "Calm"; public static bool Loose { get { return Kind == "Bouncy" || Kind == "Jelly"; } }
     public double Held; // stays at least this lifted, while its preview is out
-    readonly Spring shine = new Spring(0), size = new Spring(1), lift = new Spring(0), lean = new Spring(0), skew = new Spring(0), hop = new Spring(0), wob = new Spring(0); // wob: wider and lower, or thinner and taller (Jelly)
+    readonly Spring shine = new Spring(0), size = new Spring(1), lift = new Spring(0), lean = new Spring(0), skew = new Spring(0), hop = new Spring(0), wob = new Spring(0), turn = new Spring(0); bool turned; // wob: wider and lower, or thinner and taller (Jelly); turn: how often it has been turned over (Flip)
     Surface tube; double lit = -1, was; Color own; // Neon: the light around the icon, and for how long it has been on
     Func<bool> hopping; double beat; // how far into the hop
     readonly ScaleTransform st = new ScaleTransform(1, 1); readonly RotateTransform rt = new RotateTransform();
@@ -55,7 +56,7 @@ public class Pop
     // near: 0 far away .. 1 right under the mouse; side: -1 .. 1, where on the icon the mouse is
     public void Aim(double near, double side, double grow)
     {
-        near = Math.Max(near, Held); if (Kind == "Jelly") wob.Push((near - was) * 7); if (Kind == "Neon" ? near > .6 && lit < 0 : false) lit = 0; was = near; size.To = 1 + near * grow; lift.To = near * near * grow * 14; shine.To = Kind == "Neon" ? Goo.Smooth(near * 1.6 - .6) : near * near * .75;
+        near = Math.Max(near, Held); if (Kind == "Jelly") wob.Push((near - was) * 7); if (Kind == "Neon" ? near > .6 && lit < 0 : false) lit = 0; if (Kind == "Flip" && near > .6 && !turned) { turned = true; turn.To++; } else if (near < .3) turned = false; was = near; size.To = 1 + near * grow; lift.To = near * near * grow * 14; shine.To = Kind == "Neon" ? Goo.Smooth(near * 1.6 - .6) : near * near * .75;
         lean.To = grow == 0 ? 0 : side * (Loose ? 8 : 2.5) * near; skew.To = grow == 0 ? 0 : side * (Loose ? -6 : -1.5) * near;
         Wake();
     }
@@ -78,11 +79,11 @@ public class Pop
     {
         int n = Loop.Steps(dt); bool busy = false;
         for (int i = 0; i < n; i++)
-            busy = size.Step(dt / n, 380, Loose ? 25 : 38) | lift.Step(dt / n, 340, Loose ? 23 : 36) | lean.Step(dt / n, 260, Loose ? 20 : 31) | skew.Step(dt / n, 260, Kind == "Jelly" ? 9 : Loose ? 20 : 31) | wob.Step(dt / n, 400, 8.5) | shine.Step(dt / n, 260, 32) | hop.Step(dt / n, 90, 19);
+            busy = size.Step(dt / n, 380, Loose ? 25 : 38) | lift.Step(dt / n, 340, Loose ? 23 : 36) | lean.Step(dt / n, 260, Loose ? 20 : 31) | skew.Step(dt / n, 260, Kind == "Jelly" ? 9 : Loose ? 20 : 31) | wob.Step(dt / n, 400, 8.5) | turn.Step(dt / n, 95, 13.5) | shine.Step(dt / n, 260, 32) | hop.Step(dt / n, 90, 19);
         if (hop.To > 0 && !hopping()) hop.To = 0; // dies down from wherever it is
         beat += dt * Math.PI * 2 / .8; double rise = hop.X * (1 - Math.Cos(beat)) / 2, speed = hop.X * Math.Sin(beat) * 9;
         double stretch = Math.Max(-.25, Math.Min(.25, (lift.V + speed) * .0007)); // stretch on the way up, squash on landing
-        stretch = Math.Max(-.34, Math.Min(.34, stretch - wob.X)); st.ScaleX = Math.Max(.2, size.X * (1 - stretch)); st.ScaleY = Math.Max(.2, size.X * (1 + stretch));
+        stretch = Math.Max(-.34, Math.Min(.34, stretch - wob.X)); st.ScaleX = Math.Max(.2, size.X * (1 - stretch)) * Math.Max(.04, Math.Abs(Math.Cos(turn.X * Math.PI))); st.ScaleY = Math.Max(.2, size.X * (1 + stretch));
         rt.Angle = lean.X; kt.AngleX = skew.X; tt.Y = up * (Math.Max(-3, lift.X) + rise);
         glow.Opacity = Goo.Clamp(shine.X) * (Kind == "Neon" ? .55 : 1);
         return Lit(dt) | busy || hop.To > 0;
@@ -196,7 +197,7 @@ public class Fx
     readonly HashSet<IntPtr> before; readonly IntPtr fgBefore;
     readonly Native.WinEvent heard; readonly IntPtr hook1, hook2; // the delegate must stay referenced while hooked
     const double Size = 64, GiveUp = 8, Thin = 1.1;
-    readonly string kind; readonly Point start; // kind: Water drop, Line, Portal, Genie, Zoom, Ripple or Grow
+    readonly string kind; readonly Point start; // kind: Water drop, Line, Portal, Black hole, Burn, Genie, Shatter, Zoom, Ripple or Grow
     bool taking, dressed; double skin; // Genie: a picture of the new window is being made, is there, and how much of it shows; a is how much its sides still run into the icon, b how far it has come out
     readonly double side, root; // Line: which way is away from the bar, and where the line stands on the icon
     IntPtr me, thumb; Preview.SIZE full; // Grow: a live picture of the new window, drawn by Windows itself
@@ -241,13 +242,15 @@ public class Fx
 
     Fx(ImageSource s, Point from, double size, double scale, BitmapSource shot, string style, Rect on)
     {
-        kind = Pane.Works || style != "Portal" && style != "Genie" ? style : style == "Portal" ? "Ripple" : "Grow"; origin = (Vector)on.TopLeft; start = from - origin; // everything in here is measured from the corner of its screen
+        metal = style == "Liquid metal"; if (metal) style = "Water drop";
+        kind = Pane.Works || style != "Portal" && style != "Black hole" && style != "Genie" && style != "Burn" ? style : style == "Genie" ? "Grow" : "Ripple"; hole = kind == "Black hole"; burn = kind == "Burn"; origin = (Vector)on.TopLeft; start = from - origin; // everything in here is measured from the corner of its screen
         place = on; Width = on.Width; Height = on.Height;
         icon = s; dpi = scale; var wa = System.Windows.Forms.Screen.GetWorkingArea(new System.Drawing.Point((int)((on.X + on.Width / 2) * dpi), (int)((on.Y + on.Height / 2) * dpi))); work = new Rect(wa.X / dpi - on.X, wa.Y / dpi - on.Y, wa.Width / dpi, wa.Height / dpi);
         x = new Spring(start.X) { To = Width / 2 + (start.X - Width / 2) * .12 }; y = new Spring(start.Y) { To = Height * .46 };
         a = new Spring(size * .55) { To = Size }; b = new Spring(size * .55) { To = Size };
         if (kind == "Water drop") wob.V = .9;
-        else if (kind == "Portal") { a.X = b.X = size * .3; a.To = b.To = 44; }
+        else if (kind == "Portal" || burn) { a.X = b.X = size * .3; a.To = b.To = burn ? 36 : 44; }
+        else if (hole) { a.X = b.X = size * .25; a.To = b.To = 40; }
         else if (kind == "Genie") { side = start.Y > Height / 2 ? -1 : 1; root = start.Y + side * size * .5; a.X = a.To = 1; b.X = 0; b.To = 24; target = new Rect(Width * .2, Height * .15, Width * .6, Height * .6); }
         else if (kind == "Line") { side = start.Y > Height / 2 ? -1 : 1; root = start.Y + side * size * .55; x.To = start.X; a.X = a.To = Thin; b.X = 0; b.To = Height * .13; y.X = y.To = root; }
         else { x.To = start.X; y.To = start.Y + (kind == "Ripple" ? 0 : start.Y > Height / 2 ? -70 : 70); a.To = b.To = kind == "Ripple" ? size * .8 : 34; }
@@ -260,13 +263,14 @@ public class Fx
         body = Goo.Ice(new RadialGradientBrush(new GradientStopCollection { new GradientStop(tone(40), 0), new GradientStop(tone(70), .6), new GradientStop(tone(165), 1) }) { GradientOrigin = new Point(.38, .3) });
         rim = Goo.Ice(new Pen(new LinearGradientBrush(new GradientStopCollection { new GradientStop(Colors.White, 0), new GradientStop(tone(110), .5), new GradientStop(Color.FromArgb(220, 255, 255, 255), 1) }, 60), 2.4));
         glow = Goo.Ice(new Pen(new SolidColorBrush(tone(60)), 12));
-        if (kind == "Portal") sparks = new[] { 255, 220, 140, 60 }.Select((o, i) => Goo.Ice(new Pen(Goo.Ice(new SolidColorBrush(Color.FromArgb((byte)o, (byte)(c.R + (255 - c.R) * (3 - i) / 4), (byte)(c.G + (255 - c.G) * (3 - i) / 4), (byte)(c.B + (255 - c.B) * (3 - i) / 4)))), 1.9 - i * .25) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round })).ToArray();
+        if (kind == "Portal" || hole) sparks = new[] { 255, 220, 140, 60 }.Select((o, i) => Goo.Ice(new Pen(Goo.Ice(new SolidColorBrush(Color.FromArgb((byte)o, (byte)(c.R + (255 - c.R) * (3 - i) / 4), (byte)(c.G + (255 - c.G) * (3 - i) / 4), (byte)(c.B + (255 - c.B) * (3 - i) / 4)))), 1.9 - i * .25) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round })).ToArray();
         before = new HashSet<IntPtr>(Native.Windows().Select(w => w.H)); fgBefore = Native.GetForegroundWindow();
-        if (kind != "Grow" && Pane.Works)
+        if (kind != "Grow" && kind != "Shatter" && Pane.Works)
         {
-            soft = new ImageBrush(shot); water = new Drip(Goo.Ice(new ImageBrush(shot)), soft, kind == "Portal" ? Pane.Portal : kind == "Genie" ? Pane.Genie : Pane.Water); view.Dye(water);
+            soft = new ImageBrush(shot); water = new Drip(Goo.Ice(new ImageBrush(shot)), soft, kind == "Portal" ? Pane.Portal : hole ? Pane.Hole : burn ? Pane.Burn : kind == "Genie" ? Pane.Genie : metal ? Pane.SteelWater : Pane.Water); view.Dye(water);
             water.Set(Drip.Hue, c.R / 255.0, c.G / 255.0, c.B / 255.0, 1); water.Set(Drip.View, Width, Height, 0, 0);
         }
+        if (kind == "Shatter") Glaze();
         heard = delegate(IntPtr k, uint e, IntPtr h, int obj, int child, uint th, uint tm) { if (obj == 0) look = true; };
         hook1 = Native.SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, heard, 0, 0, 2); // a window appeared (not our own)
         hook2 = Native.SetWinEventHook(3, 3, IntPtr.Zero, heard, 0, 0, 2); // another window came to the front
@@ -276,14 +280,14 @@ public class Fx
     {
         Ready(); me = new WindowInteropHelper(stage).Handle;
         stage.Left = place.X; stage.Top = place.Y; stage.Width = Width; stage.Height = Height;
-        stage.Content = new Grid { Children = { view, top } }; stage.Show();
+        var on = new Grid { Children = { view, top } }; if (deep != null) on.Children.Insert(0, deep); stage.Content = on; stage.Show();
         Native.SetWindowPos(me, (IntPtr)(-1), 0, 0, 0, 0, 0x13); // in front of whatever has come up since the last time
     }
     void Close()
     {
         if (gone) return;
         gone = true; if (thumb != IntPtr.Zero) Preview.DwmUnregisterThumbnail(thumb); Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
-        behind.ImageSource = lens.ImageSource = null; view.Dye(null); view.Paint(dc => { }); top.Paint(dc => { });
+        behind.ImageSource = lens.ImageSource = null; if (deep != null) deep.Children.Clear(); view.Dye(null); view.Paint(dc => { }); top.Paint(dc => { });
         if (current == this) current = null;
         if (me != IntPtr.Zero) stage.Dispatcher.BeginInvoke((Action)delegate { if (current != null || stage == null) return; stage.Content = null; stage.Hide(); Dock.Tidy(); }, DispatcherPriority.ContextIdle); // once nothing is left on it, so the next time does not begin with this picture
     }
@@ -292,13 +296,14 @@ public class Fx
     public static void Warm()
     {
         var dot = BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgr32, null, new byte[16 * 16 * 4], 64);
-        var f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Water drop", new Rect(0, 0, 800, 600));
+        var big = new Rect(0, 0, 20000, 20000); // wherever the middle of the desktop is, it counts as on this screen; else nothing would ever open here
+        var f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Water drop", big);
         for (int i = 0; i < 3; i++) f.Step(.016);
         f.win = Native.FindWindow("Progman", null); f.paint = new Painted(); f.Step(.016); f.paint.Feed(0, new int[1296]); f.t = 1; f.ready = true; f.Step(.016);
         f.Close();
-        foreach (var k in new[] { "Portal", "Genie" }) { f = new Fx(dot, new Point(100, 100), 30, 1, dot, k, new Rect(0, 0, 800, 600)); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = f.taking = f.dressed = true; f.Step(.016); f.Close(); }
-        f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Line", new Rect(0, 0, 800, 600)); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = true; f.Step(.016); f.Close();
-        f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Grow", new Rect(0, 0, 800, 600)); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = true; f.Step(.016); f.Close();
+        foreach (var k in new[] { "Portal", "Black hole", "Burn", "Genie", "Shatter", "Liquid metal" }) { f = new Fx(dot, new Point(100, 100), 30, 1, dot, k, big); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = f.taking = f.dressed = true; f.Step(.016); if (k == "Shatter") f.Step(.2); f.Close(); }
+        f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Line", big); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = true; f.Step(.016); f.Close();
+        f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Grow", big); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = true; f.Step(.016); f.Close();
     }
     readonly Vector origin; double rest; // size of the drop while it waits
     void Blow(double cx, double cy, double w, double h, int n, double speed)
@@ -322,16 +327,18 @@ public class Fx
             if (win == IntPtr.Zero) idle += dt; else if (t - found > (splash ? 4 : 6)) ready = true; else if (!peeking && t >= next) Peek(win);
         }
         Native.RECT r;
-        if (win != IntPtr.Zero && (kind == "Grow" || kind == "Genie" ? Native.Frame(win, out r) : Native.GetWindowRect(win, out r)) && r.R - r.L > 60 && !Native.IsIconic(win)) target = new Rect(r.L / dpi - origin.X, r.T / dpi - origin.Y, (r.R - r.L) / dpi, (r.B - r.T) / dpi); // follows a window that is still settling
+        if (win != IntPtr.Zero && (kind == "Grow" || kind == "Genie" || kind == "Shatter" ? Native.Frame(win, out r) : Native.GetWindowRect(win, out r)) && r.R - r.L > 60 && !Native.IsIconic(win)) target = new Rect(r.L / dpi - origin.X, r.T / dpi - origin.Y, (r.R - r.L) / dpi, (r.B - r.T) / dpi); // follows a window that is still settling
         if (win != IntPtr.Zero && !new Rect(0, 0, Width, Height).Contains(target.X + target.Width / 2, target.Y + target.Height / 2)) { win = IntPtr.Zero; if (gave < 0) gave = t; } // it opened on another screen
 
-        bool drop = kind == "Water drop", grow = kind == "Grow", line = kind == "Line", portal = kind == "Portal", open = gave < 0 && (opened >= 0 || win != IntPtr.Zero && ready && t > (drop || portal ? .24 : line ? .2 : .1) && (kind != "Genie" || Dressed())), give = gave >= 0 || !open && idle > GiveUp;
+        bool drop = kind == "Water drop", grow = kind == "Grow", line = kind == "Line", portal = kind == "Portal" || hole || burn, open = gave < 0 && (opened >= 0 || win != IntPtr.Zero && ready && t > (drop || portal ? .24 : line ? .2 : .1) && (kind != "Genie" || Dressed())), give = gave >= 0 || !open && idle > GiveUp;
         if (open && opened < 0) opened = t; if (give && gave < 0) gave = t;
         if (kind == "Genie") return Pour(dt, open, give);
+        if (kind == "Shatter" && open) return Smash(dt);
         if (open)
         {
             if (a.To == rest) { if (drop) wob.V += 1.1; Blow(x.X, y.X, a.X, b.X, 12, 220); }
             if (kind == "Ripple") a.To = b.To = 1.06 * new[] { target.TopLeft, target.TopRight, target.BottomLeft, target.BottomRight }.Max(c => (c - start).Length);
+            else if (hole && t - opened < .11) { a.To = b.To = 13; } // it falls in on itself first
             else if (portal) { x.To = target.X + target.Width / 2; y.To = target.Y + target.Height / 2; a.To = b.To = 1.08 * new Vector(target.Width, target.Height).Length / 2; }
             else if (line) // up to the full height first, then to both sides at once
             {
@@ -354,6 +361,7 @@ public class Fx
                 if (open) { b.Step(h, 420, 41); y.Step(h, 420, 41); } else { b.Step(h, give ? 420 : 150, give ? 41 : 24.5); y.X = root + side * b.X; y.V = side * b.V; }
                 continue;
             }
+            if (hole && open && a.To < rest) { x.Step(h, 75, 16); y.Step(h, 75, 16); a.Step(h, 1300, 58); b.X = a.X; continue; }
             if (portal) { x.Step(h, open ? 120 : 75, open ? 22 : 16); y.Step(h, open ? 120 : 75, open ? 22 : 16); a.Step(h, open ? 70 : 130, open ? 16.5 : 17); b.X = a.X; continue; }
             if (grow && open) { x.Step(h, 230, 30.5); y.Step(h, 230, 30.5); a.Step(h, 230, 30.5); b.Step(h, 230, 30.5); continue; } // all alike and without a bounce: one even movement
             x.Step(h, open ? 120 : 75, open ? 22 : 16); y.Step(h, open ? 120 : 75, open ? 22 : 16);
@@ -364,7 +372,7 @@ public class Fx
         if (speed > 60) dir = Math.Atan2(y.V, x.V);
         stretch.To = open || !drop ? 0 : Math.Min(.16, speed * .00013); tail.To = open || !drop ? 0 : Math.Min(.6, speed * .00045);
         if (drop && !open && !give && (pulse -= dt) < 0) { pulse = 1.1; wob.Push(.55); } // a slow heartbeat while the app is loading
-        if (!open && !give && (spawn -= dt) < 0) { spawn = speed > 300 ? .022 : .16; Blow(x.X - Math.Cos(dir) * a.X, y.X - Math.Sin(dir) * a.X, 16, 16, 1, 40); }
+        if (!portal && kind != "Shatter" && !open && !give && (spawn -= dt) < 0) { spawn = speed > 300 ? .022 : .16; Blow(x.X - Math.Cos(dir) * a.X, y.X - Math.Sin(dir) * a.X, 16, 16, 1, 40); }
         if (grow && open) { Live(g); if (Math.Min(g, g2) > .9985) fade = 1; } // it now lies exactly on the real window
         else if (open && Math.Min(g, g2) > .92) fade += dt / .12;
         if (fade >= 1 || t - Math.Max(opened, gave) > 3 && (open || give) || (give && (line ? b.X : a.X) < 2 && bubbles.Count == 0)) { Close(); return false; }
@@ -372,9 +380,14 @@ public class Fx
         foreach (var q in bubbles.ToArray())
         {
             q.Age += dt; if (q.Age > q.Life) { bubbles.Remove(q); continue; }
-            q.VX *= 1 - 3 * dt; q.VY = q.VY * (1 - 2 * dt) - 260 * dt; q.X += (q.VX + Math.Sin(q.Age * 11 + q.R) * 22) * dt; q.Y += q.VY * dt; // up, like air in water
+            if (hole && opened < 0) // it is drawn in, faster the closer it gets
+            {
+                double dx = x.X - q.X, dy = y.X - q.Y, far = Math.Sqrt(dx * dx + dy * dy), pull = 300000 / Math.Max(900, far * far); if (far < a.X) { bubbles.Remove(q); continue; }
+                q.VX += (dx * pull - q.VX) * dt; q.VY += (dy * pull - q.VY) * dt; q.X += (q.VX + x.V) * dt; q.Y += (q.VY + y.V) * dt; continue; // and goes along with it
+            }
+            q.VX *= 1 - 3 * dt; q.VY = q.VY * (1 - 2 * dt) + (metal ? 900 : -260) * dt; q.X += (q.VX + (metal ? 0 : Math.Sin(q.Age * 11 + q.R) * 22)) * dt; q.Y += q.VY * dt; // up, like air in water; metal falls
         }
-        if (portal) { Whirl(dt, g, open); return true; }
+        if (portal) { if (hole) Swallow(dt, g, open); else if (burn) Blaze(dt, g, open); else Whirl(dt, g, open); return true; }
         if (water == null) { view.Paint(dc => Draw(dc, g, g2)); return true; }
         Shine(Math.Min(g, g2)); double clear = 1 - Goo.Smooth(Math.Min(g, g2) * (kind == "Ripple" ? 5 : 2.1));
         top.Paint(dc => { dc.PushOpacity(1 - Goo.Clamp(fade)); if (clear > .01 && !line) { dc.PushOpacity(clear); Icon(dc); dc.Pop(); } Bubbles(dc); dc.Pop(); });
@@ -401,7 +414,132 @@ public class Fx
             foreach (var q in bubbles) dc.DrawLine(sparks[(int)(3.99 * q.Age / q.Life)], new Point(q.X, q.Y), new Point(q.X - q.VX * .022, q.Y - q.VY * .022));
         });
     }
-    readonly Pen[] sparks;
+    const double Tilt = -.3, Flat = .27; // how the disc lies
+    void Swallow(double dt, double m, bool open) // Black hole
+    {
+        double reach = 120 + Math.Min(300, a.X * 1.4), all = Math.Ceiling(a.X + reach + 12), since = opened < 0 ? 0 : t - opened, shut = 1 - Goo.Smooth((since - .1) / .09), speed = Goo.Clamp(a.V / 3000), disc = Goo.Smooth((t - .06) / .3) * (1 - Goo.Smooth((since - .07) / .1)), c = Math.Cos(Tilt), s = Math.Sin(Tilt), tick = 2 * Math.PI;
+        Within(new Rect(Math.Floor(x.X) - all, Math.Floor(y.X) - all, 2 * all, 2 * all)); Conceal();
+        water.Set(Drip.Drop, x.X, y.X, Math.Max(1, a.X), reach);
+        water.Set(Drip.Form, .7 * shut, shut, (1 - Goo.Smooth((m - .7) / .3)) * Goo.Smooth(t / .12), (1 - Goo.Clamp(fade)) * Goo.Clamp(a.X / 6));
+        water.Set(Drip.Sway, (since < .1 ? 2.6 : Math.Min(2.6, 12000 / (a.X * a.X) + .1)) * Goo.Smooth(t / .2) * (1 - Goo.Smooth((m - .45) / .47)), speed, disc, 1.6 + 26 * speed);
+        double turn = t * 7 + since * 40; water.Set(Drip.Phase, turn % tick, turn * 1.7 % tick, turn * 2.3 % tick, turn * 3.1 % tick); water.Set(Drip.Tail, c, s, Flat, dpi);
+        for (spawn -= dt; spawn < 0 && m < .8; spawn += open ? .004 : .011)
+        {
+            double k = rnd.NextDouble() * tick, u = Math.Cos(k), w = Math.Sin(k);
+            if (bubbles.Count >= 90 || a.X < 12) continue;
+            if (since > .1) { double o = 60 + rnd.NextDouble() * 200 + a.V * .5; bubbles.Add(new Bubble { X = x.X + u * a.X, Y = y.X + w * a.X, VX = u * o, VY = w * o, Life = .18 + rnd.NextDouble() * .38 }); continue; } // thrown out by the burst
+            double far = a.X * (3.1 + rnd.NextDouble() * 1.4), px = u * far, py = w * far * Flat, v = 230 + rnd.NextDouble() * 90, vx = -w * v, vy = u * v * Flat; // from the rim of the disc
+            if (open) continue; bubbles.Add(new Bubble { X = x.X + px * c - py * s, Y = y.X + px * s + py * c, VX = vx * c - vy * s, VY = vx * s + vy * c, Life = .35 + rnd.NextDouble() * .4 });
+        }
+        top.Paint(delegate(DrawingContext dc)
+        {
+            double fall = Goo.Smooth(since / .1), wide = Goo.Smooth((t - .1) / .4) * 2.5 * a.X * (1 - fall), k = t * 4.4 + fall * 2.5 + 1.2, px = Math.Cos(k) * wide, py = Math.Sin(k) * wide * Flat, p = Math.Min(a.X * 2.2, 30 - 6 * Goo.Smooth(t / .4)) * (1 + .22 * Math.Sin(k)) * (1 - fall); // the icon goes round it, and is swallowed in the end
+            double see = Goo.Smooth(t / .08) * (py > 0 || wide < a.X ? 1 : Goo.Smooth((Math.Abs(px) - a.X * .7) / (a.X * .5)));
+            if (since < .1 && p > 1 && see > .01) { dc.PushOpacity(see * (1 - Goo.Clamp(fade))); dc.DrawImage(icon, new Rect(x.X + px * c - py * s - p / 2, y.X + px * s + py * c - p / 2, p, p)); dc.Pop(); }
+            foreach (var q in bubbles) dc.DrawLine(sparks[(int)(3.99 * q.Age / q.Life)], new Point(q.X, q.Y), new Point(q.X - q.VX * .022, q.Y - q.VY * .022));
+        });
+    }
+    static readonly Brush bead = Goo.Ice(new RadialGradientBrush(new GradientStopCollection { new GradientStop(Colors.White, 0), new GradientStop(Dock.B("#FFB9C0C9").Color, .3), new GradientStop(Dock.B("#FF23252B").Color, .72), new GradientStop(Dock.B("#FF9AA2AD").Color, 1) }) { GradientOrigin = new Point(.33, .28) });
+    readonly bool hole, metal, burn; readonly Pen[] sparks;
+    static readonly Pen[] embers = new[] { "#FFFFF0C8", "#F0FFB454", "#B4FF6A1E", "#50C03010" }.Select((c, i) => Goo.Ice(new Pen(Dock.B(c), 2.8 - i * .4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round })).ToArray();
+    void Blaze(double dt, double m, bool open) // Burn
+    {
+        double ragged = Math.Min(230, 14 + a.X * .5), all = Math.Ceiling(a.X + ragged + 150), shut = opened < 0 ? 1 : 1 - Goo.Smooth((t - opened) / .12);
+        Within(new Rect(Math.Floor(x.X) - all, Math.Floor(y.X) - all, 2 * all, 2 * all)); Conceal();
+        water.Set(Drip.Drop, x.X, y.X, Math.Max(1, a.X), 110);
+        water.Set(Drip.Form, ragged, shut, (1 - Goo.Smooth((m - .84) / .16)) * Goo.Smooth(t / .12), (1 - Goo.Clamp(fade)) * Goo.Clamp(a.X / 6));
+        water.Set(Drip.Phase, t * .7, -t * 2.6, -t * .4, t * 1.7); water.Set(Drip.Tail, 0, 0, 0, dpi);
+        for (spawn -= dt; spawn < 0 && m < .85; spawn += open ? .0045 : .028) // sparks go up from the edge
+        {
+            double k = rnd.NextDouble() * Math.PI * 2, c = Math.Cos(k), s = Math.Sin(k), o = 20 + rnd.NextDouble() * 90 + a.V * (.3 + .5 * rnd.NextDouble());
+            if (bubbles.Count < 90 && a.X > 8) bubbles.Add(new Bubble { X = x.X + c * a.X, Y = y.X + s * a.X, VX = x.V + c * o, VY = y.V * .6 + s * o - 60 - rnd.NextDouble() * 160, R = rnd.NextDouble() * 6, Life = open ? .16 + rnd.NextDouble() * .34 : .35 + rnd.NextDouble() * .6 });
+        }
+        top.Paint(delegate(DrawingContext dc)
+        {
+            if (shut > .01) { dc.PushOpacity(shut * Goo.Smooth(t / .08)); double p = Math.Max(0, Math.Min(a.X * 1.15, 42)); dc.DrawImage(icon, new Rect(x.X - p / 2, y.X - p / 2, p, p)); dc.Pop(); }
+            foreach (var q in bubbles) dc.DrawLine(embers[(int)(3.99 * q.Age / q.Life)], new Point(q.X, q.Y), new Point(q.X - q.VX * .02, q.Y - q.VY * .02));
+        });
+    }
+
+    // Shatter: the icon is flung at the screen as at a pane of glass, which cracks and falls out of its frame. The splinters are solid, in one mesh for the graphics card.
+    class Shard { public Point At; public Vector[] Rim; public double VX, VY, VZ, Spin, Lie, Tumble, Wait; }
+    Viewport3D deep; readonly MeshGeometry3D faces = new MeshGeometry3D(), sides = new MeshGeometry3D(); List<Shard> pane; Rect frame; Point from; Geometry cracks; double wide; const double Hit = .15, Thick = 7, Eye = 2600;
+    static readonly Pen crack = Goo.Ice(new Pen(Dock.B("#A0FFFFFF"), 1.1));
+    static readonly Brush bang = Goo.Ice(new RadialGradientBrush(Color.FromArgb(210, 255, 255, 255), Color.FromArgb(0, 255, 255, 255)));
+    void Glaze()
+    {
+        var picture = new ImageBrush(behind.ImageSource) { ViewportUnits = BrushMappingMode.Absolute }; RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.Linear); var shine = new SpecularMaterial(Dock.B("#C8FFFFFF"), 60);
+        var front = Goo.Ice(new MaterialGroup { Children = { new DiffuseMaterial(picture), shine } }); var rim1 = Goo.Ice(new MaterialGroup { Children = { new DiffuseMaterial(Dock.B("#FFC8DCE6")), shine } });
+        double n = 1 / Math.Sqrt(.66 * .66 + .6 * .6 + .45 * .45); var all = new Model3DGroup { Children = { new AmbientLight(Color.FromRgb(138, 138, 138)), new DirectionalLight(Colors.White, new Vector3D(.66 * n, -.6 * n, -.45 * n)), new GeometryModel3D(sides, rim1) { BackMaterial = rim1 }, new GeometryModel3D(faces, front) { BackMaterial = front } } }; // together the two lights leave a splinter that has not moved yet just as it was
+        faces.Positions = new Point3DCollection { Deep(0, 0, 0), Deep(1, 0, 0), Deep(0, 1, 0) }; faces.TextureCoordinates = new PointCollection { new Point(0, 0), new Point(1 / Width, 0), new Point(0, 1 / Height) }; // one pixel of it, so that the picture is on the graphics card before it is needed
+        deep = new Viewport3D { IsHitTestVisible = false, Width = Width, Height = Height, Camera = new PerspectiveCamera(new Point3D(0, 0, Eye), new Vector3D(0, 0, -1), new Vector3D(0, 1, 0), 2 * Math.Atan(Width / 2 / Eye) * 180 / Math.PI) { NearPlaneDistance = 100, FarPlaneDistance = 9000 }, Children = { new ModelVisual3D { Content = all } } };
+    }
+    Point3D Deep(double px, double py, double z) { return new Point3D(px - Width / 2, Height / 2 - py, z); }
+    public static List<Point> Cut(IEnumerable<Point> shape, Rect r) // what of a shape with straight sides lies within r
+    {
+        var p = shape.ToList();
+        for (int side = 0; side < 4 && p.Count > 0; side++)
+        {
+            Func<Point, double> into = q => side == 0 ? q.X - r.Left : side == 1 ? r.Right - q.X : side == 2 ? q.Y - r.Top : r.Bottom - q.Y; var next = new List<Point>();
+            for (int i = 0; i < p.Count; i++)
+            {
+                Point u = p[i], v = p[(i + 1) % p.Count]; double du = into(u), dv = into(v);
+                if (du >= 0) next.Add(u); if (du >= 0 != dv >= 0) next.Add(u + (v - u) * (du / (du - dv)));
+            }
+            p = next;
+        }
+        return p;
+    }
+    void Crack()
+    {
+        const int spokes = 13, rings = 5; frame = target; frame.Inflate(14, 14); frame.Intersect(work); if (frame.IsEmpty) frame = target; from = new Point(x.X, y.X); pane = new List<Shard>();
+        var c = new Point(target.X + target.Width / 2, target.Y + target.Height / 2); wide = 1.3 * new Vector(frame.Width, frame.Height).Length / 2 + (c - new Point(frame.X + frame.Width / 2, frame.Y + frame.Height / 2)).Length;
+        var turn = Enumerable.Range(0, spokes).Select(i => (i + rnd.NextDouble() * .7) * 2 * Math.PI / spokes).ToArray(); var uv = new PointCollection(); var fi = new Int32Collection(); var si = new Int32Collection(); var lines = new StreamGeometry();
+        var at = new Point[rings + 1, spokes]; for (int j = 0; j <= rings; j++) for (int i = 0; i < spokes; i++) { double k = turn[i] + (j == 0 || j == rings ? 0 : (rnd.NextDouble() - .5) * .16), f = wide * Math.Pow(j / (double)rings, 1.5) * (j == rings ? 1 : .8 + .4 * rnd.NextDouble()); at[j, i] = c + new Vector(Math.Cos(k), Math.Sin(k)) * f; }
+        using (var d = lines.Open()) for (int j = 0; j < rings; j++) for (int i = 0; i < spokes; i++)
+        {
+            int n = (i + 1) % spokes; Point p = at[j, i], q = at[j, n], u = at[j + 1, n], v = at[j + 1, i];
+            foreach (var piece in j == 0 ? new[] { new[] { p, u, v } } : rnd.Next(5) < 2 ? new[] { new[] { p, q, u, v } } : rnd.Next(2) == 0 ? new[] { new[] { p, q, u }, new[] { p, u, v } } : new[] { new[] { p, q, v }, new[] { q, u, v } })
+            {
+                var e = Cut(piece, frame); if (e.Count < 3) continue; d.BeginFigure(e[0], false, true); d.PolyLineTo(e.Skip(1).ToList(), true, true);
+                var mid = new Point(e.Average(w => w.X), e.Average(w => w.Y)); var away = mid - c; double far = away.Length / wide; if (away.Length > 0) away.Normalize(); double push = (330 - 200 * far) * (.6 + .8 * rnd.NextDouble());
+                for (int g = 0; g < e.Count; g++) { if (g > 1) { fi.Add(uv.Count - g); fi.Add(uv.Count - 1); fi.Add(uv.Count); } uv.Add(new Point(e[g].X / Width, e[g].Y / Height)); }
+                for (int g = 0, b = si.Count / 6 * 4; g < e.Count; g++, b += 4) foreach (int o in new[] { 0, 1, 2, 0, 2, 3 }) si.Add(b + o);
+                pane.Add(new Shard { At = mid, Rim = e.Select(w => w - mid).ToArray(), VX = away.X * push, VY = away.Y * push - 90 * rnd.NextDouble(), VZ = 250 + 900 * rnd.NextDouble() * (1 - .5 * far), Spin = (rnd.NextDouble() - .5) * 3.3, Lie = rnd.NextDouble() * Math.PI * 2, Tumble = 2 + rnd.NextDouble() * 5, Wait = .05 + far * .13 + rnd.NextDouble() * .05 });
+            }
+        }
+        cracks = Goo.Ice(lines); Fall(0); faces.TextureCoordinates = Goo.Ice(uv); faces.TriangleIndices = Goo.Ice(fi); sides.TriangleIndices = Goo.Ice(si);
+    }
+    void Fall(double hit)
+    {
+        var f = new Point3DCollection(pane.Count * 4); var e = new Point3DCollection(pane.Count * 16);
+        foreach (var s in pane)
+        {
+            double age = Math.Max(0, hit - s.Wait), t1 = age * s.Tumble, ct = Math.Cos(t1), st = Math.Sin(t1), lx = Math.Cos(s.Lie), ly = Math.Sin(s.Lie), cs = Math.Cos(s.Spin * age), ss = Math.Sin(s.Spin * age), px = s.At.X + s.VX * age, py = s.At.Y + s.VY * age + 1250 * age * age, pz = s.VZ * age;
+            Func<Vector, double, Point3D> put = delegate(Vector o, double d) // turned over around a line through its middle, then around the way we look
+            {
+                double a = o.X * lx + o.Y * ly, b = o.Y * lx - o.X * ly, b1 = b * ct - d * st, ox = a * lx - b1 * ly, oy = a * ly + b1 * lx; return Deep(px + ox * cs - oy * ss, py + ox * ss + oy * cs, pz + b * st + d * ct);
+            };
+            for (int i = 0; i < s.Rim.Length; i++) { Point3D p = put(s.Rim[i], 0); f.Add(p); if (age > 0) { Vector v = s.Rim[(i + 1) % s.Rim.Length]; e.Add(p); e.Add(put(v, 0)); e.Add(put(v, -Thick)); e.Add(put(s.Rim[i], -Thick)); } else for (int k = 0; k < 4; k++) e.Add(p); }
+        }
+        f.Freeze(); e.Freeze(); faces.Positions = f; sides.Positions = e;
+    }
+    bool Smash(double dt)
+    {
+        if (pane == null) Crack();
+        double since = t - opened, k = Goo.Clamp(since / Hit), hit = since - Hit; if (hit > .95) { Close(); return false; }
+        if (hit >= 0) { Fall(hit); deep.Opacity = 1 - Goo.Smooth((hit - .6) / .35); }
+        view.Paint(delegate(DrawingContext dc)
+        {
+            var c = new Point(target.X + target.Width / 2, target.Y + target.Height / 2);
+            if (hit < 0) dc.DrawRectangle(behind, null, frame);
+            else if (hit < .2) { double r = wide * Goo.Smooth(hit / .07) + 1; dc.PushClip(Goo.Ice(new EllipseGeometry(c, r, r))); dc.PushOpacity(1 - Goo.Smooth((hit - .07) / .13)); dc.DrawGeometry(null, crack, cracks); dc.Pop(); dc.Pop(); } // the cracks run out to the edge first
+            double go = k * k, size = 2 * (27 + 40 * Goo.Smooth(k)) * (hit > 0 ? 1 - .5 * Goo.Smooth(hit / .1) : 1), gone1 = Goo.Smooth(hit / .1), px = from.X + (c.X - from.X) * go, py = from.Y + (c.Y - from.Y) * go;
+            if (gone1 < 1) { dc.PushOpacity(1 - gone1); dc.PushTransform(Goo.Ice(new RotateTransform(-14 * go, px, py))); dc.DrawImage(icon, new Rect(px - size / 2, py - size / 2, size, size)); dc.Pop(); dc.Pop(); }
+            double flash = hit < 0 ? 0 : 1 - Goo.Smooth(hit / .22); if (flash > .01) { double r = 60 + 900 * hit; dc.PushOpacity(flash); dc.DrawEllipse(bang, null, c, r, r); dc.Pop(); }
+        });
+        return true;
+    }
     bool Dressed() // Genie: is there a picture of the window yet?
     {
         if (!taking) { taking = true; Dress(win); }
@@ -433,8 +571,9 @@ public class Fx
         var now = all ? new Rect(0, 0, Width, Height) : new Rect(Math.Floor(x.X) - Math.Ceiling(reach), Math.Floor(y.X) - Math.Ceiling(reach), 2 * Math.Ceiling(reach), 2 * Math.Ceiling(reach));
         if (now != area) { area = now; view.Paint(dc => dc.DrawRectangle(nothing, null, now)); water.Set(Drip.Area, now.X, now.Y, now.Width, now.Height); }
         double calm = kind == "Water drop" ? 1 - .72 * m : 0, s3 = wob.X * .16;
+        if (metal) water.Set(Drip.View, Width, Height, t * 2.2, 0);
         water.Set(Drip.Drop, x.X, y.X, Math.Max(.5, a.X), Math.Max(.5, b.X));
-        water.Set(Drip.Form, kind == "Zoom" ? 4.5 + 8.5 * m : kind == "Ripple" ? 2 : 2 + 11 * m * m, 1 - Goo.Smooth(m * (kind == "Ripple" ? 5 : 2.1)), 1 - Goo.Smooth((m - .55) / .45), 1 - Goo.Clamp(fade));
+        water.Set(Drip.Form, kind == "Zoom" ? 4.5 + 8.5 * m : kind == "Ripple" ? 2 : 2 + 11 * m * m, 1 - Goo.Smooth(m * (kind == "Ripple" ? 5 : metal ? 1.6 : 2.1)), 1 - Goo.Smooth((m - .55) / .45), 1 - Goo.Clamp(fade));
         water.Set(Drip.Sway, calm * stretch.X, calm * s3, calm * (.022 + s3 * .5), calm * .016);
         if (kind == "Line")
         {
@@ -449,13 +588,13 @@ public class Fx
         if (win == IntPtr.Zero || hide.IsEmpty) water.Set(Drip.Hide, 0, 0, 0, 0); else water.Set(Drip.Hide, hide.Left, hide.Top, hide.Right, hide.Bottom);
     }
     static readonly Brush nothing = Goo.Ice(new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)));
-    void Icon(DrawingContext dc) { double p = Math.Min(a.X * .74, 190) * (1 + wob.X * .1); dc.DrawImage(icon, new Rect(x.X - p / 2, y.X - p / 2 + Math.Sin(t * 3.2) * 2, p, p)); }
+    void Icon(DrawingContext dc) { double p = Math.Max(0, Math.Min(a.X * .74, 190) * (1 + wob.X * .1)); dc.DrawImage(icon, new Rect(x.X - p / 2, y.X - p / 2 + Math.Sin(t * 3.2) * 2, p, p)); } // on its way to nothing it swings a little past it
     void Bubbles(DrawingContext dc)
     {
         foreach (var q in bubbles)
         {
             double k = 1 - q.Age / q.Life, r = q.R * Math.Min(1, q.Age * 14 + .2);
-            dc.PushOpacity(k); dc.DrawEllipse(faint, bubbleRim, new Point(q.X, q.Y), r, r); dc.Pop();
+            dc.PushOpacity(k); dc.DrawEllipse(metal ? bead : faint, metal ? null : bubbleRim, new Point(q.X, q.Y), r, r); dc.Pop();
         }
     }
     void Live(double g)
@@ -477,7 +616,7 @@ public class Fx
 
     void Draw(DrawingContext dc, double g, double g2)
     {
-        if (kind == "Grow") { DrawGrow(dc, g); return; }
+        if (kind == "Grow" || kind == "Shatter") { DrawGrow(dc, g); return; }
         double m = Math.Min(g, g2), calm = kind == "Water drop" ? 1 - .72 * m : 0, square = kind == "Zoom" ? 4.5 + 8.5 * m : kind == "Ripple" ? 2 : 2 + 11 * m * m, s2 = stretch.X, s3 = wob.X * .16, tl = tail.X;
         var c = new Point(x.X, y.X); bool line = kind == "Line"; double corner = Math.Min(Math.Min(a.X, b.X), 10);
         var drop = line ? (Geometry)Goo.Ice(new RectangleGeometry(new Rect(x.X - a.X, y.X - Math.Max(0, b.X), 2 * a.X, 2 * Math.Max(0, b.X)), corner, corner)) : Goo.Blob(c, a.X, b.X, square, delegate(double k)

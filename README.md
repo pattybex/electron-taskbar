@@ -7,12 +7,12 @@ A free replacement for the Windows 11 taskbar that moves like liquid.
 **[Website](https://pattybex.github.io/electron-taskbar/)** | **[Download Electron.exe](https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe)**
 
 - Slides away while you use an app. Rest the mouse on the very bottom of the screen for a second to bring it back; you choose how long.
-- Live previews that come out of the icon you point at as a drop of water, stay tied to the bar and splash back into it, also while the menu is open
-- Its own Start menu, search, calendar, weather, volume and app tray
+- Live previews that come out of the icon you point at as a drop of water, stay tied to the bar and splash back into it, or fall after it when the bar goes down. Also while the menu is open
+- Its own Start menu, search, calendar, weather, volume and app tray, which pour out of the bar and back into it
 - A bar on every monitor, each hiding only for the apps on its own screen
-- Almost 30 widgets you drag onto the bar: music, sound waves, a volume mixer for each app, sound output, graphics card, ping, to-do list, colour picker, weather, timer, notes, internet speed, Claude usage, your apps and more
-- Styles, accent colours and your own photo as the background
-- A choice of animations: apps can open out of a water drop, a portal or like a genie, icons can wobble like jelly or light up like neon, and all of it can be turned off
+- Over 30 widgets you drag onto the bar: music, sound waves, a volume mixer for each app, sound output, screen brightness, graphics card, the app that uses your PC the most, ping, to-do list, countdown, water tracker, colour picker, weather, sunrise and sunset, timer, notes, internet speed, Claude usage, your apps and more
+- Styles, accent colours and your own photo as the background. **Liquid metal** makes the bar, the previews and the menus molten chrome that flows when something moves and lies still when nothing does
+- A choice of animations: apps can open out of a water drop, a drop of liquid metal, a portal, a black hole or like a genie, burn their way through the screen or shatter it like glass, icons can wobble like jelly, flip like a coin or light up like neon, and all of it can be turned off
 
 ## Install
 
@@ -37,6 +37,7 @@ It needs 64-bit Windows 11 and shows on every monitor.
 - The Claude widget reads the usage records Claude keeps on your own PC.
 - The ping widget asks 1.1.1.1 (Cloudflare) every two seconds how long an answer takes, only while it is on your bar.
 - The sound waves widget listens to what your PC is playing, never to the microphone. Nothing is kept or sent.
+- The busiest app widget reads the list of running programs, as Task Manager does. The brightness widget talks to your monitor over its cable; a few monitors, and the built-in screen of most laptops, do not answer.
 - The colour picker takes a picture of the screen when you click it, and forgets it once you have picked.
 
 ## Build it yourself

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -43,6 +44,38 @@ public static class Loop
     public static int Steps(double dt) { return Math.Max(1, (int)Math.Ceiling(dt / .004)); } // small steps keep springs stable at any frame rate
 }
 
+// A drop that runs to what the mouse is on: the side in front leads, the rest is pulled along, and it gets thinner as it is drawn out.
+public class Glide : Surface
+{
+    readonly Spring left = new Spring(0), top = new Spring(0), right = new Spring(0), bottom = new Spring(0), show = new Spring(0); readonly double round; readonly Brush fill, sheen; readonly Pen rim; bool ahead, below;
+    public Glide(double radius, Brush colour) // no colour: clear glass
+    {
+        round = radius; bool dark = ((SolidColorBrush)Application.Current.Resources["TextBrush"]).Color.R < 128; // dark words: the white style
+        Func<byte, byte, Brush> down = (a, b) => { byte c = (byte)(dark ? 0 : 255); return Goo.Ice(new LinearGradientBrush(Color.FromArgb(a, c, c, c), Color.FromArgb(b, c, c, c), 90)); };
+        fill = colour ?? down(dark ? (byte)22 : (byte)44, dark ? (byte)30 : (byte)20); sheen = colour == null ? null : Goo.Ice(new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(34, 0, 0, 0), 90)); rim = colour != null ? null : Goo.Ice(new Pen(down(dark ? (byte)26 : (byte)120, dark ? (byte)40 : (byte)26), 1));
+    }
+    public void To(FrameworkElement at, Point? mouse = null) // null: away
+    {
+        if (at == null) { show.To = 0; Loop.Run(Step); return; }
+        var p = at.TranslatePoint(new Point(), this); double w = at.ActualWidth, h = at.ActualHeight; if (w < 1) return;
+        if (mouse != null) { p.X += (mouse.Value.X / w - .5) * 5; p.Y += (mouse.Value.Y / h - .5) * 5; } // it leans a little towards the mouse
+        if (Math.Abs(p.X - left.To) > w * .3) ahead = p.X > left.To; if (Math.Abs(p.Y - top.To) > h * .3) below = p.Y > top.To;
+        left.To = p.X; top.To = p.Y; right.To = p.X + w; bottom.To = p.Y + h; show.To = 1;
+        if (show.X < .04 || !SystemParameters.ClientAreaAnimation) foreach (var s in new[] { left, top, right, bottom }) { s.X = s.To; s.V = 0; }
+        Loop.Run(Step);
+    }
+    bool Step(double dt)
+    {
+        bool busy = false; Action<Spring, double, bool> go = (s, h, lead) => busy |= s.Step(h, lead ? 620 : 260, lead ? 40 : 27);
+        for (int i = 0, n = Loop.Steps(dt); i < n; i++) { double h = dt / n; go(left, h, !ahead); go(right, h, ahead); go(top, h, !below); go(bottom, h, below); busy |= show.Step(h, 420, 38); }
+        double w = right.X - left.X, tall = bottom.X - top.X, w0 = right.To - left.To, h0 = bottom.To - top.To, thin = Math.Min(.3, Math.Max(0, w / Math.Max(1, w0) - 1) * .16), slim = Math.Min(.3, Math.Max(0, tall / Math.Max(1, h0) - 1) * .16);
+        var r = new Rect(left.X + w * slim / 2, top.X + tall * thin / 2, Math.Max(1, w * (1 - slim)), Math.Max(1, tall * (1 - thin))); double k = Goo.Clamp(show.X), less = .1 * (1 - k); r.Inflate(-r.Width * less / 2, -r.Height * less / 2);
+        double c = Math.Min(round * (1 + 2 * Math.Max(thin, slim)), Math.Min(r.Width, r.Height) / 2);
+        Paint(dc => { if (k < .01) return; dc.PushOpacity(k); dc.DrawRoundedRectangle(fill, rim, r, c, c); if (sheen != null) dc.DrawRoundedRectangle(sheen, null, r, c, c); dc.Pop(); });
+        return busy;
+    }
+}
+
 // Every list glides after the mouse wheel instead of jumping a few lines at a time.
 public static class Wheel
 {
@@ -70,6 +103,43 @@ public static class Wheel
         on.ScrollToVerticalOffset(put = Math.Max(0, Math.Min(on.ScrollableHeight, y.X)));
         if (busy && Math.Abs(y.To - y.X) > .3) return true;
         on.ScrollToVerticalOffset(y.To); Stop(); return false;
+    }
+}
+
+// Menus and tips grow out of whatever the mouse is on and fade away again; the content of a window rises into place.
+public static class Entrance
+{
+    static bool On { get { return SystemParameters.ClientAreaAnimation; } }
+    public static void Setup()
+    {
+        foreach (var k in new[] { SystemParameters.MenuPopupAnimationKey, SystemParameters.ToolTipPopupAnimationKey }) Application.Current.Resources[k] = On ? PopupAnimation.Fade : PopupAnimation.None;
+        EventManager.RegisterClassHandler(typeof(ContextMenu), ContextMenu.OpenedEvent, new RoutedEventHandler(Grow)); EventManager.RegisterClassHandler(typeof(ToolTip), ToolTip.OpenedEvent, new RoutedEventHandler(Grow));
+    }
+    static void Grow(object o, RoutedEventArgs e)
+    {
+        var c = (Control)o; if (!On || VisualTreeHelper.GetChildrenCount(c) == 0) return;
+        var b = (FrameworkElement)VisualTreeHelper.GetChild(c, 0); var size = new ScaleTransform(); var k = new Spring(o is ToolTip ? .86 : .72) { To = 1 }; bool set = false;
+        size.ScaleX = size.ScaleY = k.X; b.RenderTransform = size; b.RenderTransformOrigin = new Point(.5, 1);
+        Loop.Run(delegate(double dt)
+        {
+            if (!set && b.ActualWidth > 0) { set = true; var p = Mouse.GetPosition(b); b.RenderTransformOrigin = new Point(Goo.Clamp(p.X / b.ActualWidth), Goo.Clamp(p.Y / b.ActualHeight)); }
+            bool busy = false; for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = k.Step(dt / n, 620, 48);
+            size.ScaleX = size.ScaleY = k.X; if (!busy) b.RenderTransform = null; return busy;
+        });
+    }
+    public static void Rise(Window w)
+    {
+        var c = (FrameworkElement)w.Content; if (!On) return;
+        var up = new TranslateTransform(0, 30); var k = new Spring(1) { To = 0 }; c.RenderTransform = up; c.Opacity = 0;
+        w.ContentRendered += delegate
+        {
+            c.CacheMode = Goo.Ice(new BitmapCache(PresentationSource.FromVisual(w).CompositionTarget.TransformToDevice.M11)); // one picture while it moves
+            Loop.Run(delegate(double dt)
+            {
+                bool busy = false; for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = k.Step(dt / n, 240, 30);
+                up.Y = 30 * k.X; c.Opacity = 1 - Goo.Clamp(k.X); if (!busy) { c.CacheMode = null; c.RenderTransform = null; } return busy;
+            });
+        };
     }
 }
 
@@ -153,9 +223,10 @@ public static class Goo
 // The body of the dock. Its outline is one closed ring of water: top, ends and corners all give way to the mouse.
 public class LiquidBar : Surface
 {
-    public Brush Fill, Tint, Edge; public double Radius, Pad = 48; public bool Down, Loose, Light; // Pad: how far the water can rise
+    public Brush Fill, Tint, Edge; public double Radius, Pad = 48; public bool Down, Loose, Light, Metal; // Pad: how far the water can rise
     public Pane Glass; public Rect Back; Rect drawn; double shine, over; Matrix now = Matrix.Identity; // Back: where the picture behind it lies in the window
     public double Wide { get { return wide.X; } }
+    public double Flowed; double pace; // liquid metal: how far it has flowed, and how fast it does
     readonly Spring wide = new Spring(0); // follows the real width, so the bar stretches when something is added
     Ripple w; Point[] at; Vector[] side; double[] reach;
     static readonly Pen inner = Goo.Ice(new Pen(Goo.Ice(new SolidColorBrush(Color.FromArgb(22, 255, 255, 255))), 5));
@@ -188,6 +259,7 @@ public class LiquidBar : Surface
     public void Hold(double x, double width, double height) { var h = new Point3D(x, width, height); if (h != held) { held = h; Pull(); } } // up to the preview, for as long as it is out
     Point3D mouse, held; public event Action Moved; // where the water is drawn to: middle, width, height
     void Pull() { if (w == null) return; for (int i = 0; i < at.Length; i++) w.To[i] = Math.Max(mouse.Z == 0 ? 0 : mouse.Z * Near(i, mouse.X, mouse.Y), held.Z == 0 ? 0 : held.Z * Near(i, held.X, held.Y)); Loop.Run(Step); }
+    void Stir(double speed) { pace = Math.Min(4, pace + Math.Abs(speed) / 200); Loop.Run(Step); }
     public double Rise(double x) // how far the water stands out at x, on the free side
     {
         double sum = 0, all = 0; if (w != null) for (int i = 0; i < at.Length; i++) { double k = reach[i] < .5 ? 0 : 7.5 - Math.Abs(at[i].X - x); if (k > 0) { sum += w.H[i] * k; all += k; } }
@@ -196,16 +268,17 @@ public class LiquidBar : Surface
     double tieX, tieHalf, tied; public void Tie(double x, double half, double much) { if (tieX == x && tieHalf == half && tied == much) return; tieX = x; tieHalf = half; tied = much; if (Glass != null) Join(); } // where the preview's neck comes out of it
     void Join() { Glass.SetValue(Pane.Neck, new Point4D(tieX - (ActualWidth - wide.X) / 2, Math.Max(1, tieHalf), tied, Down ? -1 : 1)); }
     public double Murk = .5; public bool Own; // how blurred the middle is; Own: the picture belongs to the bar and moves with it
-    public void Splash(double x, double speed) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.V[i] += speed * Near(i, x, 16); Loop.Run(Step); }
-    public void Slosh(double speed) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.V[i] += speed * reach[i] * Math.Cos(at[i].X / Math.Max(1, ActualWidth) * 6 * Math.PI); Loop.Run(Step); } // all of it, as when a bowl is put down
+    public void Splash(double x, double speed) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.V[i] += speed * Near(i, x, 16); Stir(speed); }
+    public void Slosh(double speed) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.V[i] += speed * reach[i] * Math.Cos(at[i].X / Math.Max(1, ActualWidth) * 6 * Math.PI); Stir(speed); } // all of it, as when a bowl is put down
     bool Step(double dt)
     {
         if (w == null) return false;
         bool busy = false, stretch = wide.X != wide.To, warm = Math.Abs(shine - glow) > .004; glow = warm ? glow + (shine - glow) * Math.Min(1, dt * 9) : shine;
         for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = w.Step(dt / n) | (stretch && wide.Step(dt / n, 300, 33));
+        double go = Metal && busy && SystemParameters.ClientAreaAnimation ? 1 : 0; pace = go == 0 && pace < .02 || !Metal ? 0 : pace + (go - pace) * (1 - Math.Exp(-dt * (go > pace ? 8 : 1.7))); Flowed = (Flowed + 1.2 * pace * dt) % Pane.Lap; // heavy: it is slow to come to rest
         if (stretch) { Lay(); return true; }
         Draw(); if (Moved != null) Moved();
-        return busy || warm;
+        return busy || warm || pace > 0;
     }
     public void Draw()
     {
@@ -224,10 +297,10 @@ public class LiquidBar : Surface
     void Pour() // the same outline and colours, for the graphics card
     {
         if (Glass == null) { Glass = new Pane(); drawn = Rect.Empty; Dye(Glass); }
-        double W = wide.X, H = ActualHeight; var area = new Rect((ActualWidth - W) / 2 - Pad, -Pad, W + 2 * Pad, H + 2 * Pad);
+        Glass.Cast(Metal); double W = wide.X, H = ActualHeight; var area = new Rect((ActualWidth - W) / 2 - Pad, -Pad, W + 2 * Pad, H + 2 * Pad);
         if (area != drawn) { drawn = area; Paint(dc => dc.DrawRectangle(faint, null, area)); Glass.SetValue(Pane.Size, new Point4D(area.Width, area.Height, W, H)); Settle(now); }
         Glass.Outline(w, Pane.Range(Pad)); Join();
-        Glass.SetValue(Pane.Look, new Point4D(dim, Light ? 1 : 0, over - area.X - Pad, glow));
+        Glass.SetValue(Pane.Look, new Point4D(dim, Metal ? Flowed : Light ? 1 : 0, over - area.X - Pad, glow));
     }
     public void Dress(double pixels, double light) // after a change of style, size or background
     {

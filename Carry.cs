@@ -166,10 +166,16 @@ public partial class Dock
     public IntPtr Handle { get { return hwnd; } }
     double BarScale { get { return bar.TranslatePoint(new Point(1, 0), fit).X - bar.TranslatePoint(new Point(0, 0), fit).X; } } // less than 1 when many apps made it shrink
     double OnBar(double x) { return (x - CentreOf(bar)) / BarScale + bar.ActualWidth / 2; }
+    public double Sunk { get { return Math.Abs(shift.Y) + (1 - squeeze.ScaleY) * bar.ActualHeight * BarScale; } } // how far its free side is from its place, on the way out of the screen
     public double Rise(double x) { return liquid.Rise(OnBar(x)) * BarScale; } // how high the water stands there
     public void Tie(double x, double half, double much, double up) { liquid.Tie(OnBar(x), half, much); if (!S.Liquid) much = 0; liquid.Hold(much == 0 ? 0 : OnBar(x), S.IconSize * .8, much * up); } // also lets go when Liquid is turned off meanwhile
     public Color BarTint { get { return ((SolidColorBrush)liquid.Tint).Color; } }
     public double BarLight(double own) { return liquid.Own ? own : light; } // a photo says nothing about what lies behind the bar
+    public void Cast(Blob g, double x, double y, double own) // the metal of the bar runs on into what hangs on it. x, y: the corner of its picture; own: how much further this has flowed
+    {
+        g.Cast(S.Metal); if (S.Metal) g.Set(Blob.Flow, liquid.Flowed, CentreOf(bar) - liquid.Wide * BarScale / 2 - x, BarTop + (S.Position == "Top" ? -Sunk : Sunk) - y, own);
+    }
+    public void Wet(double x, double speed) { if (S.Liquid) liquid.Splash(OnBar(x), speed); }
     public event Action Moved { add { liquid.Moved += value; } remove { liquid.Moved -= value; } }
     int unseen; public void Unseen(bool on) { unseen += on ? 1 : -1; if (unseen == (on ? 1 : 0)) Native.SetWindowDisplayAffinity(hwnd, on ? 0x11u : 0u); } // leaves the bar out of pictures of the screen, for a few milliseconds
     public void BlobOut(AppItem a, bool on)
@@ -209,9 +215,9 @@ public class WidgetPage : Grid
     }
     void Fill()
     {
-        Section("Time and plans", "clock weather event zone timer stopwatch note todo".Split(' '));
-        Section("Your PC", ("system graph gpu net ping disk" + (Dock.HasBattery ? " battery" : "") + " bin").Split(' '));
-        Section("Controls", "quick volume mixer output mic awake shot pick desktop tray".Split(' '));
+        Section("Time and plans", "clock weather sun event count zone timer stopwatch note todo water".Split(' '));
+        Section("Your PC", ("system graph busy gpu net ping disk" + (Dock.HasBattery ? " battery" : "") + " bin").Split(' '));
+        Section("Controls", "quick volume mixer output mic bright awake shot pick desktop tray".Split(' '));
         Section("Music", "playing media waves".Split(' '));
         Section("AI", new[] { "ai" });
         var bars = new CheckBox { Content = "Show 5-hour and weekly usage bars on the Claude widget", IsChecked = S.AiBars, Margin = new Thickness(2, 0, 0, 4) };
