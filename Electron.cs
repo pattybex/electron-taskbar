@@ -28,7 +28,7 @@ using Microsoft.Win32;
 using Path = System.IO.Path;
 [assembly: AssemblyTitle("Electron")]
 [assembly: AssemblyProduct("Electron taskbar")]
-[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.6.1.0")]
 
 public class GroupApp { public string Id { get; set; } public string Name { get; set; } }
 public class AppGroup
@@ -51,12 +51,12 @@ public class Settings : INotifyPropertyChanged
     public double Radius { get; set; }
     public double Gap { get { return gap; } set { gap = Math.Round(value); } }
     public bool Tiles { get; set; }
-    public string HoverFx { get; set; } // Calm, Bouncy, Glow, Off
-    public string LaunchStyle { get; set; } // Water drop, Line, Grow, Zoom, Ripple, Off
-    public string PanelFx { get; set; } // Rise, Fade, Spring, Side, Off
+    public string HoverFx { get; set; } // Calm, Bouncy, Jelly, Glow, Neon, Off
+    public string LaunchStyle { get; set; } // Water drop, Portal, Genie, Line, Grow, Zoom, Ripple, Off
+    public string PanelFx { get; set; } // Rise, Cascade, Fade, Spring, Side, Off
     [ScriptIgnore] public bool Magnify { get { return HoverFx != "Off"; } }
     [ScriptIgnore] public bool LaunchFx { get { return LaunchStyle != "Off"; } }
-    public double Grow() { return HoverFx == "Bouncy" ? .7 : HoverFx == "Calm" ? .34 : 0; }
+    public double Grow() { return HoverFx == "Bouncy" ? .7 : HoverFx == "Jelly" ? .46 : HoverFx == "Calm" ? .34 : HoverFx == "Neon" ? .12 : 0; }
     public bool Liquid { get; set; }
     public bool AiBars { get; set; } // plan usage on the Claude widget
     public bool ShowSearch { get; set; }
@@ -65,6 +65,7 @@ public class Settings : INotifyPropertyChanged
     public string City { get; set; }
     public string Zone { get; set; } // the world clock's city
     public string Note { get; set; }
+    public List<Todo> Todos { get; set; }
     [ScriptIgnore] public bool Fresh; // nothing saved yet: the very first start
     public List<string> Pins { get; set; } // .lnk or .exe path, or shell:AppsFolder\<app id>
 
@@ -104,7 +105,7 @@ public class Settings : INotifyPropertyChanged
     }
     static readonly string FilePath = Path.Combine(Dir, "settings.json");
 
-    public Settings() { ResetLook(); ShowSearch = ReplaceTaskbar = WinKey = AiBars = AutoHide = AutoUpdate = true; EdgeWait = 1; Widgets = new List<string> { "system", "media", "weather", "tray", "quick", "clock" }; City = Note = ""; Zone = "New York"; Events = new Dictionary<string, List<string>>(); }
+    public Settings() { ResetLook(); ShowSearch = ReplaceTaskbar = WinKey = AiBars = AutoHide = AutoUpdate = true; EdgeWait = 1; Widgets = new List<string> { "system", "media", "weather", "tray", "quick", "clock" }; City = Note = ""; Todos = new List<Todo>(); Zone = "New York"; Events = new Dictionary<string, List<string>>(); }
 
     public void ResetLook()
     {
@@ -137,7 +138,7 @@ public class Settings : INotifyPropertyChanged
         }
         s.Widgets = (s.Widgets ?? new List<string>()).Where(w => !string.IsNullOrEmpty(w)).Distinct().ToList();
         if (s.City == null) s.City = "";
-        s.Note = s.Note ?? ""; s.Zone = s.Zone ?? "New York";
+        s.Note = s.Note ?? ""; s.Todos = (s.Todos ?? new List<Todo>()).Where(t => t != null && !string.IsNullOrWhiteSpace(t.Text)).ToList(); s.Zone = s.Zone ?? "New York";
         if (s.Events == null) s.Events = new Dictionary<string, List<string>>();
         if (s.Groups != null) { s.Groups.RemoveAll(g => g == null || g.Apps == null); foreach (var g in s.Groups) g.Apps.RemoveAll(a => a == null || a.Id == null); }
         try { ColorConverter.ConvertFromString(s.Accent); } catch { s.Accent = "#34C759"; }
@@ -351,7 +352,7 @@ public partial class Dock : Window
         r["HoverBrush"] = B(light ? "#1F000000" : "#2BFFFFFF");
         r["TileRadius"] = new CornerRadius(Math.Max(0, S.Radius - 6));
         r["TileHover"] = B(S.Liquid && !S.Tiles ? "#00FFFFFF" : "#FFFFFFFF"); // the liquid edge already shows what is under the mouse
-        Pop.Loose = liquid.Loose = S.HoverFx == "Bouncy";
+        Pop.Kind = S.HoverFx; liquid.Loose = Pop.Loose;
         liquid.Radius = S.Radius; liquid.Light = light; liquid.Pad = Math.Max(48, S.IconSize * 1.6); liquid.Down = S.Position == "Top";
         tint.Padding = new Thickness(3, 6, 3, 6);
         bar.Height = tile + 14;
@@ -403,7 +404,7 @@ public partial class Dock : Window
     }
 
     // ---------- coming up and going down ----------
-    readonly Spring slide = new Spring(1); bool down; Action after; // slide: 1 is past the edge of the screen, 0 in place
+    readonly Spring slide = new Spring(1); bool down, landed; Action after; // slide: 1 is past the edge of the screen, 0 in place
     readonly TranslateTransform shift = new TranslateTransform(); readonly ScaleTransform squeeze = new ScaleTransform();
     int ready; // frames to wait for that picture, so making it does not show as a hitch
     bool Sliding { get { return slide.X != slide.To; } }
@@ -411,7 +412,7 @@ public partial class Dock : Window
     {
         if (tint.CacheMode == null) { ready = 2; tint.CacheMode = Goo.Ice(new BitmapCache(PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11)); } // what is on the glass moves as one picture, which stays ready while the bar is away
         if (away) { liquid.Aim(0, 1, 0); Wave(-9999); }
-        down = away; after = then; slide.To = away ? 1 : 0; Room(true); Loop.Run(Slip);
+        down = away; landed = false; after = then; slide.To = away ? 1 : 0; Room(true); Loop.Run(Slip);
     }
     void Put()
     {
@@ -427,6 +428,7 @@ public partial class Dock : Window
         else for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = slide.Step(dt / n, down ? 420 : 260, down ? 40 : Pop.Loose ? 17 : 32);
         if (down && slide.X > .98) { busy = false; slide.X = 1; slide.V = 0; }
         Put();
+        if (!down && !landed && slide.X < .02) { landed = true; if (S.Liquid) liquid.Slosh(130); }
         if (busy) return true;
         if (!down) { tint.CacheMode = null; Room(bar.IsMouseOver); if (apps.IsMouseOver) Wave(Mouse.GetPosition(apps).X); }
         if (after != null) { var a = after; after = null; a(); }
@@ -755,12 +757,12 @@ public partial class Dock : Window
         }
         preview.Leave();
         if (S.Magnify) a.Pop.Kick(420);
-        if (a.Windows[0].H == lastActive && !Native.IsIconic(lastActive)) Native.ShowWindowAsync(lastActive, 6);
+        if (a.Windows[0].H == lastActive && !Native.IsIconic(lastActive)) Native.Minimise(lastActive);
         else Focus(a.Windows[0].H);
     }
     readonly Preview preview;
     public double CentreOf(FrameworkElement at) { return at.TranslatePoint(new Point(at.ActualWidth / 2, 0), fit).X + VisualTreeHelper.GetOffset(fit).X + Left; } // where it rests, also while the bar moves
-    public static void Focus(IntPtr h) { if (Native.IsIconic(h)) Native.ShowWindowAsync(h, 9); Native.SetForegroundWindow(h); }
+    public static void Focus(IntPtr h) { if (Native.IsIconic(h)) Native.Restore(h); Native.SetForegroundWindow(h); }
 
     static string LaunchTarget(AppItem a) { return a.Pin ?? (a.Aumid.Contains("!") ? @"shell:AppsFolder\" + a.Aumid : a.Exe); }
     void Launch(AppItem a)
@@ -798,7 +800,7 @@ public partial class Dock : Window
             l.Add(Entry("Unpin", delegate { S.Pins.Remove(a.Pin); Repin(); }));
         }
         if (a.Windows.Count > 0) l.Add(Entry(a.Windows.Count > 1 ? "Close all windows" : "Close window",
-            delegate { foreach (var w in a.Windows) Native.PostMessage(w.H, 0x10, IntPtr.Zero, IntPtr.Zero); }));
+            delegate { foreach (var w in a.Windows) Native.Shut(w.H); }));
         return l;
     }
     public void Repin() { Save(); foreach (var d in All.ToList()) { d.signature = null; d.Tick(); } }
@@ -844,7 +846,7 @@ public partial class Dock : Window
     // ---------- every half second ----------
     static readonly string[] shell = { "Progman", "WorkerW", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "TopLevelWindowForOverflowXamlIsland", "ForegroundStaging", "MultitaskingViewFrame" };
     public static volatile bool Alive; int lost;
-    void Tick()
+    public void Tick()
     {
         if (gone) return;
         Alive = true; Ring();
@@ -917,7 +919,7 @@ public partial class Dock : Window
         if (away == 1) Go(0);
         if (menu != null) menu.IsOpen = false;
         Button at; if (!anchors.TryGetValue(kind, out at)) at = kind == "search" ? searchTile : null;
-        var p = kind == "calendar" ? new CalendarPanel(this, S) : kind == "quick" ? new QuickPanel(this, S) : kind == "system" ? new SystemPanel(this, S) : kind == "tray" ? new TrayPanel(this, S) : kind == "weather" ? new WeatherPanel(this, S) : kind == "ai" ? new AiPanel(this, S) : kind == "note" ? new NotePanel(this, S) : kind == "search" ? new StartMenu(this, S, true) : (GlassPanel)Kept();
+        var p = kind == "calendar" ? new CalendarPanel(this, S) : kind == "quick" ? new QuickPanel(this, S) : kind == "system" ? new SystemPanel(this, S) : kind == "tray" ? new TrayPanel(this, S) : kind == "weather" ? new WeatherPanel(this, S) : kind == "ai" ? new AiPanel(this, S) : kind == "note" ? new NotePanel(this, S) : kind == "mixer" ? new MixerPanel(this, S) : kind == "todo" ? new TodoPanel(this, S) : kind == "search" ? new StartMenu(this, S, true) : (GlassPanel)Kept();
         panel = p; panelKind = kind;
         p.Gone = delegate { if (panel == p) panel = null; };
         p.OpenAt(kind == "start" || at == null || !at.IsVisible ? Left + Width / 2 : CentreOf(at));
@@ -1039,9 +1041,9 @@ public partial class Dock : Window
             sp.Children.Add(new TextBlock { Text = name, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 2), FontSize = 13 });
             var it = new ListBoxItem { Tag = name, Content = sp }; AutomationProperties.SetName(it, name); ((ListBox)w.FindName("StyleList")).Items.Add(it);
         }
-        Demo.Fill((ListBox)w.FindName("LaunchList"), "Launch", "Water drop", "Line", "Grow", "Zoom", "Ripple", "Off");
-        Demo.Fill((ListBox)w.FindName("PanelList"), "Panel", "Rise", "Fade", "Spring", "Side", "Off");
-        Demo.Fill((ListBox)w.FindName("HoverList"), "Hover", "Calm", "Bouncy", "Glow", "Off");
+        Demo.Fill((ListBox)w.FindName("LaunchList"), "Launch", "Water drop", "Portal", "Genie", "Line", "Grow", "Zoom", "Ripple", "Off");
+        Demo.Fill((ListBox)w.FindName("PanelList"), "Panel", "Rise", "Cascade", "Fade", "Spring", "Side", "Off");
+        Demo.Fill((ListBox)w.FindName("HoverList"), "Hover", "Calm", "Bouncy", "Jelly", "Glow", "Neon", "Off");
         w.DataContext = S;
 
         var auto = (CheckBox)w.FindName("Autostart");
@@ -1245,8 +1247,8 @@ public static class App
 
     static int SelfTest()
     {
-        int fail = 0;
-        Action<bool> ok = delegate(bool b) { fail = fail * 2 + (b ? 0 : 1); };
+        int fail = 0, count = 0;
+        Action<bool> ok = delegate(bool b) { count++; if (!b && fail == 0) fail = count; }; // the number of the first check that fails
         var s = Settings.Parse("{\"IconSize\":9999,\"Accent\":\"junk\",\"Style\":\"White\"}");
         ok(s.IconSize == 56 && s.Accent == "#34C759" && s.Style == "White" && s.Radius == 18 && s.AutoHide && s.EdgeWait == 1 && Settings.Parse("{\"EdgeWait\":9}").EdgeWait == 3);
         var pins = new[] { new AppItem { Pin = "a", Exe = @"C:\a.exe" }, new AppItem { Pin = "b", Aumid = "B!App" } };
@@ -1303,9 +1305,15 @@ public static class App
         ok(loaded(3, (i, at) => i < 200 ? page(i, at) : 0xFFFFFF) >= 1 && loaded(1, (i, at) => i * 40503 + (int)(at * 10) * 7919 & 0xFFFFFF) == -1 && loaded(3, (i, at) => i * 40503 + (int)(at * 10) * 7919 & 0xFFFFFF) > 0);
         // water: a push spreads, then everything comes to rest
         var rp = new Ripple(60, 300, 900, 13); rp.Hit(.5, .03, 400); for (int i = 0; i < 25; i++) rp.Step(.004); ok(Math.Abs(rp.At(.6)) > .01);
+        var hill = new Ripple(60, 260, 420, 25, true); for (int i = 20; i < 30; i++) hill.To[i] = 12; bool swings = hill.Step(.004); for (int i = 0; i < 500; i++) hill.Step(.004); ok(swings && !hill.Step(.004) && hill.H[25] > 8); // held hill by a preview it comes to rest too, else it is drawn all the time
         bool moving = true; for (int i = 0; i < 2000; i++) moving = rp.Step(.004); ok(!moving && Math.Abs(rp.At(.5)) < .1);
         ok(Dock.TimeIn("Tokyo", new DateTime(2026, 1, 1, 20, 0, 0, DateTimeKind.Utc)) == new DateTime(2026, 1, 2, 5, 0, 0) && Dock.TimeIn("gone", new DateTime(2026, 1, 1, 20, 0, 0, DateTimeKind.Utc)).Hour == 15);
         ok(Dock.Span(TimeSpan.FromSeconds(1500)) == "25:00" && Dock.Span(TimeSpan.FromSeconds(3661)) == "1:01:01" && Dock.Bytes(2048) == "2 KB" && Dock.SignIn(@"C:\a & b\e.exe", "p").Contains("a &amp; b"));
+        // sound waves: one clear note lights up the bar it belongs to, silence none
+        var tone = new float[2048]; for (int i = 0; i < tone.Length; i++) tone[i] = (float)(.2 * Math.Sin(2 * Math.PI * 1000 * i / 48000)); var heard = new float[Waves.Count]; double loudest = 0; Waves.Bands(tone, 48000, heard, ref loudest);
+        int note = Enumerable.Range(0, heard.Length).OrderByDescending(i => heard[i]).First(); ok(Waves.Edge(note, Waves.Count) <= 1000 && Waves.Edge(note + 1, Waves.Count) >= 1000 && heard[note] == 1 && heard[0] < .2 && heard[Waves.Count - 1] < .2);
+        loudest = 0; Waves.Bands(new float[2048], 48000, heard, ref loudest); ok(heard.All(v => v == 0));
+        ok(Picker.Hex(Color.FromRgb(52, 199, 89)) == "#34C759" && Settings.Parse("{\"Todos\":[null,{\"Text\":\"a\",\"Done\":true},{\"Text\":\" \"}]}").Todos.Single().Done && Settings.Parse("{\"Todos\":null}").Todos.Count == 0);
         // forecast
         string wj = "{\"current_units\":{\"wind_speed_10m\":\"mp/h\"},\"current\":{\"time\":\"2026-01-02T10:15\",\"temperature_2m\":4.6,\"apparent_temperature\":1,\"relative_humidity_2m\":80,\"weather_code\":61,\"wind_speed_10m\":9,\"is_day\":1}," +
             "\"hourly\":{\"time\":[\"2026-01-02T09:00\",\"2026-01-02T10:00\",\"2026-01-02T11:00\"],\"temperature_2m\":[1,2,3],\"weather_code\":[0,1,2],\"precipitation_probability\":[0,null,50],\"is_day\":[1,1,1]}," +

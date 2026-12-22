@@ -10,7 +10,7 @@ using System.Windows.Media.Media3D;
 // The glass of the bar, drawn by the graphics card (Glass.hlsl).
 public class Pane : ShaderEffect
 {
-    static bool broken; static PixelShader code; public static PixelShader Water, Drop;
+    static bool broken; static PixelShader code; public static PixelShader Water, Drop, Portal, Genie;
     public static bool Works // otherwise the bar draws a plainer glass itself
     {
         get
@@ -19,7 +19,7 @@ public class Pane : ShaderEffect
             if (code != null) return true;
             try
             {
-                Water = Load("Drop.ps"); Drop = Load("Blob.ps"); code = Load("Glass.ps");
+                Water = Load("Drop.ps"); Drop = Load("Blob.ps"); Portal = Load("Portal.ps"); Genie = Load("Genie.ps"); code = Load("Glass.ps");
                 PixelShader.InvalidPixelShaderEncountered += delegate { broken = true; foreach (var d in Dock.All) d.Paint(); };
             }
             catch (Exception e) { App.Log(e); broken = true; }
@@ -60,16 +60,17 @@ public class Pane : ShaderEffect
     public static double Range(double room) { return room + Low; }
 }
 
-// The drop of the launch animation (Drop.hlsl).
+// What the launch animations are drawn with (Drop.hlsl, Portal.hlsl, Genie.hlsl); the names are those in Drop.hlsl.
 public class Drip : ShaderEffect
 {
     static readonly DependencyProperty Sharp = RegisterPixelShaderSamplerProperty("Sharp", typeof(Drip), 1, SamplingMode.Bilinear), Soft = RegisterPixelShaderSamplerProperty("Soft", typeof(Drip), 2, SamplingMode.Bilinear);
+    public static readonly DependencyProperty Skin = RegisterPixelShaderSamplerProperty("Skin", typeof(Drip), 3, SamplingMode.Bilinear); // the new window
     public static readonly DependencyProperty Area = Pane.Number("Area", typeof(Drip), 0), Drop = Pane.Number("Drop", typeof(Drip), 1), Form = Pane.Number("Form", typeof(Drip), 2), Sway = Pane.Number("Sway", typeof(Drip), 3), Phase = Pane.Number("Phase", typeof(Drip), 4),
         Tail = Pane.Number("Tail", typeof(Drip), 5), Hide = Pane.Number("Hide", typeof(Drip), 6), Hue = Pane.Number("Hue", typeof(Drip), 7), View = Pane.Number("View", typeof(Drip), 8);
-    public Drip(ImageBrush sharp, ImageBrush soft)
+    public Drip(ImageBrush sharp, ImageBrush soft, PixelShader how)
     {
-        PixelShader = Pane.Water; SetValue(Sharp, sharp); SetValue(Soft, soft);
-        foreach (var p in new[] { Sharp, Soft, Area, Drop, Form, Sway, Phase, Tail, Hide, Hue, View }) UpdateShaderValue(p);
+        PixelShader = how; SetValue(Sharp, sharp); SetValue(Soft, soft);
+        foreach (var p in new[] { Sharp, Soft, Skin, Area, Drop, Form, Sway, Phase, Tail, Hide, Hue, View }) UpdateShaderValue(p);
     }
     public void Set(DependencyProperty p, double x, double y, double z, double w) { SetValue(p, new Point4D(x, y, z, w)); }
 }
@@ -79,8 +80,9 @@ public class Blob : ShaderEffect
 {
     static readonly DependencyProperty Sharp = RegisterPixelShaderSamplerProperty("Sharp", typeof(Blob), 1, SamplingMode.Bilinear), Soft = RegisterPixelShaderSamplerProperty("Soft", typeof(Blob), 2, SamplingMode.Bilinear);
     public static readonly DependencyProperty Size = Pane.Number("Size", typeof(Blob), 0), Map = Pane.Number("Map", typeof(Blob), 1), Body = Pane.Number("Body", typeof(Blob), 2), Neck = Pane.Number("Neck", typeof(Blob), 3), Form = Pane.Number("Form", typeof(Blob), 4),
-        Tint = Pane.Number("Tint", typeof(Blob), 5), Foot = Pane.Number("Foot", typeof(Blob), 6), Hue = Pane.Number("Hue", typeof(Blob), 7), Look = Pane.Number("Look", typeof(Blob), 8), Lie = Pane.Number("Lie", typeof(Blob), 9);
-    public Blob() { PixelShader = Pane.Drop; foreach (var p in new[] { Sharp, Soft, Size, Map, Body, Neck, Form, Tint, Foot, Hue, Look, Lie }) UpdateShaderValue(p); }
+        Tint = Pane.Number("Tint", typeof(Blob), 5), Foot = Pane.Number("Foot", typeof(Blob), 6), Hue = Pane.Number("Hue", typeof(Blob), 7), Look = Pane.Number("Look", typeof(Blob), 8), Lie = Pane.Number("Lie", typeof(Blob), 9), Swing = Pane.Number("Swing", typeof(Blob), 10), Turn = Pane.Number("Turn", typeof(Blob), 11),
+        X1 = Pane.Number("X1", typeof(Blob), 12), Y1 = Pane.Number("Y1", typeof(Blob), 13), R1 = Pane.Number("R1", typeof(Blob), 14), X2 = Pane.Number("X2", typeof(Blob), 15), Y2 = Pane.Number("Y2", typeof(Blob), 16), R2 = Pane.Number("R2", typeof(Blob), 17);
+    public Blob() { PixelShader = Pane.Drop; foreach (var p in new[] { Sharp, Soft, Size, Map, Body, Neck, Form, Tint, Foot, Hue, Look, Lie, Swing, Turn, X1, Y1, R1, X2, Y2, R2 }) UpdateShaderValue(p); }
     public void Behind(BitmapSource sharp, BitmapSource soft) { SetValue(Sharp, Goo.Ice(new ImageBrush(sharp))); SetValue(Soft, Goo.Ice(new ImageBrush(soft))); }
     public void Set(DependencyProperty p, double x, double y, double z, double w) { SetValue(p, new Point4D(x, y, z, w)); }
     public void Set(DependencyProperty p, Color c) { Set(p, c.R / 255.0, c.G / 255.0, c.B / 255.0, c.A / 255.0); }

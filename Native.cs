@@ -40,6 +40,11 @@ public static class Native
     [DllImport("user32")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+    // Programs that run as administrator refuse all this from others, unless it comes the way the window's own menu says it; the taskbar of Windows does that too.
+    static bool Menu(IntPtr h, int what) { return PostMessage(h, 0x112, (IntPtr)what, IntPtr.Zero); }
+    public static void Shut(IntPtr h) { if (!PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero)) Menu(h, 0xF060); }
+    public static void Minimise(IntPtr h) { if (!ShowWindowAsync(h, 6)) Menu(h, 0xF020); }
+    public static void Restore(IntPtr h) { if (!ShowWindowAsync(h, 9)) Menu(h, 0xF120); }
     [DllImport("user32")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
     public static readonly UIntPtr Ours = (UIntPtr)0x4455534B; // marks keys we send, so our own hook ignores them

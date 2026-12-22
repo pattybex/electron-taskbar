@@ -125,7 +125,9 @@
         <StackPanel x:Name="PageAnimations" Visibility="Collapsed">
           <TextBlock Style="{StaticResource Title}" Text="Animations"/>
           <TextBlock Style="{StaticResource H}" Text="When an app opens"/>
-          <ListBox x:Name="LaunchList" Style="{StaticResource Choices}" SelectedValue="{Binding LaunchStyle}" AutomationProperties.Name="Animation when an app opens"/>
+          <ListBox x:Name="LaunchList" Style="{StaticResource Choices}" SelectedValue="{Binding LaunchStyle}" AutomationProperties.Name="Animation when an app opens">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+          </ListBox>
           <TextBlock Style="{StaticResource H}" Text="When a menu opens"/>
           <ListBox x:Name="PanelList" Style="{StaticResource Choices}" SelectedValue="{Binding PanelFx}" AutomationProperties.Name="Animation when a menu opens"/>
           <TextBlock Style="{StaticResource H}" Text="When you point at an app"/>

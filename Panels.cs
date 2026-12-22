@@ -150,6 +150,7 @@ public class GlassPanel : Window
     public bool Leaving { get { return closing; } }
     bool closing, gone, drawn, blink; int turn; IntPtr hwnd; double dpi = 1, age; int x, y; Vector way; // way: where it comes from
     readonly Spring rest = new Spring(1) { To = 0 }; // 1 at the start, 0 in place
+    readonly List<FrameworkElement> cards = new List<FrameworkElement>(); // Cascade: what comes in one after another, from the bar outwards
 
     public GlassPanel(Dock d, Settings s, string title, double w, double h)
     {
@@ -189,11 +190,11 @@ public class GlassPanel : Window
         double left = Math.Max(D.Area.X + 12, Math.Min(D.Area.Right - 12 - Width, centre - Width / 2)), up = top ? D.BarTop + D.BarHeight + 4 : D.BarTop - Height - 4;
         x = (int)(left * dpi); y = (int)(up * dpi);
         bool move = S.PanelFx != "Off" && SystemParameters.ClientAreaAnimation;
-        way = S.PanelFx == "Fade" ? new Vector() : S.PanelFx == "Side" ? new Vector(-110, 0) : new Vector(0, (top ? -1 : 1) * (S.PanelFx == "Spring" ? 90 : 60));
+        way = S.PanelFx == "Fade" ? new Vector() : S.PanelFx == "Side" ? new Vector(-110, 0) : new Vector(0, (top ? -1 : 1) * (S.PanelFx == "Spring" ? 90 : S.PanelFx == "Cascade" ? 22 : 60));
         if (!move) way = new Vector();
         turn++; bool back = closing && IsVisible; closing = false; IsHitTestVisible = true; // back: it was still on its way out
         if (!back) { rest.X = move ? 1 : 0; rest.V = age = 0; Left = left + way.X; Top = up + way.Y; Body.Opacity = move ? 0 : 1; }
-        if (move) { Body.CacheMode = Flat(); if (drawn) Loop.Run(Rise); else ContentRendered += delegate { Loop.Run(Rise); }; } // only once the content is there, so the first frames are not lost to building it
+        Together(); if (move) { if (S.PanelFx == "Cascade" && !back) Deal(top); if (cards.Count == 0) Body.CacheMode = Flat(); if (drawn) Loop.Run(Rise); else ContentRendered += delegate { Loop.Run(Rise); }; } // only once the content is there, so the first frames are not lost to building it
         Show();
         D.Front(); // the bar stays in front, the panel comes up from behind it
         Native.TakeFocus(hwnd);
@@ -205,6 +206,22 @@ public class GlassPanel : Window
         ContentRendered += delegate { if (Left < -19000) Hide(); };
         Show();
     }
+    void Deal(bool top)
+    {
+        foreach (FrameworkElement c in Body.Children) if (c.IsVisible || !IsVisible) if (c.RenderTransform == Transform.Identity || c.RenderTransform == null) cards.Add(c);
+        cards.Sort((a, b) => Grid.GetRow(a).CompareTo(Grid.GetRow(b)) * (top ? 1 : -1));
+        foreach (var c in cards) { c.CacheMode = Flat(); c.Opacity = 0; c.RenderTransformOrigin = new Point(.5, top ? 0 : 1); c.RenderTransform = new TransformGroup { Children = { new ScaleTransform(), new TranslateTransform() } }; }
+    }
+    void Together() { foreach (var c in cards) { c.CacheMode = null; c.Opacity = 1; c.RenderTransform = Transform.Identity; } cards.Clear(); }
+    bool Dealt() // each card swings into its place a moment after the one before it
+    {
+        double last = 0; for (int i = 0; i < cards.Count; i++)
+        {
+            double t = Math.Max(0, age - .012 - i * .042), k = last = Math.Exp(-15 * t) * (Math.Cos(13 * t) + 1.15 * Math.Sin(13 * t)); var both = ((TransformGroup)cards[i].RenderTransform).Children;
+            cards[i].Opacity = Goo.Smooth(t / .13); ((TranslateTransform)both[1]).Y = Math.Sign(way.Y) * 58 * k; var s = (ScaleTransform)both[0]; s.ScaleX = s.ScaleY = 1 - .07 * k;
+        }
+        return age < .4 + cards.Count * .042;
+    }
     protected virtual void Stowed() { }
     // Moves the window itself: Windows does that without anything having to be drawn again.
     void At(double k) { if (way.X != 0 || way.Y != 0) Native.SetWindowPos(hwnd, IntPtr.Zero, x + (int)Math.Round(way.X * k * dpi), y + (int)Math.Round(way.Y * k * dpi), 0, 0, 0x15); }
@@ -215,8 +232,9 @@ public class GlassPanel : Window
         bool busy = false;
         for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = S.PanelFx == "Spring" ? rest.Step(dt / n, 260, 20) : rest.Step(dt / n, 700, 51);
         age += dt; blink = !blink; Body.Opacity = Math.Max(Body.Opacity, Goo.Smooth(age / .11)) - (busy && blink ? .0005 : 0); At(rest.X); // blink: WPF naps for 16 ms after a frame in which nothing changed, and does not see that the window moves
+        if (cards.Count > 0 && Dealt()) return true;
         if (busy || age < .11) return true;
-        Body.Opacity = 1; Body.CacheMode = null; return false;
+        Together(); Body.Opacity = 1; Body.CacheMode = null; return false;
     }
     void Sink(object o, System.ComponentModel.CancelEventArgs e) // back behind the bar, then really close
     {
@@ -235,7 +253,7 @@ public class GlassPanel : Window
     }
     void Stow()
     {
-        Hide(); Body.CacheMode = null; if (Gone != null) Gone();
+        Hide(); Together(); Body.CacheMode = null; if (Gone != null) Gone();
         Dispatcher.BeginInvoke((Action)delegate { if (!IsVisible && Keep) Stowed(); }, DispatcherPriority.ApplicationIdle);
     }
     protected DispatcherTimer Every(double seconds, Action a)
@@ -750,16 +768,17 @@ public class QuickPanel : GlassPanel
 
 public class SystemPanel : GlassPanel
 {
-    public SystemPanel(Dock d, Settings s) : base(d, s, "Electron system", 370, 440)
+    public SystemPanel(Dock d, Settings s) : base(d, s, "Electron system", 370, 484)
     {
         var top = new StackPanel();
         var bars = new Dictionary<string, Tuple<ProgressBar, TextBlock>>();
-        foreach (var n in new[] { "CPU", "Memory", "Drive C" })
+        foreach (var n in new[] { "CPU", "Memory", "Graphics card", "Drive C" })
         {
             var t = new DockPanel { Margin = new Thickness(0, 4, 0, 5) }; var val = Dock.Text("", 13, true, "TextBrush");
             DockPanel.SetDock(val, System.Windows.Controls.Dock.Right); t.Children.Add(val); t.Children.Add(Dock.Text(n, 13, true, "TextBrush"));
             var p = new ProgressBar { Style = (Style)Application.Current.Resources["Bar"], Maximum = 100, Height = 8, Margin = new Thickness(0, 0, 0, 8) };
             AutomationProperties.SetName(p, n);
+            if (n == "Graphics card") t.Visibility = p.Visibility = Visibility.Collapsed; // until it answers
             top.Children.Add(t); top.Children.Add(p); bars[n] = Tuple.Create(p, val);
         }
         Row(Body, Card(top, 14), 0, Auto);
@@ -777,6 +796,7 @@ public class SystemPanel : GlassPanel
             set("CPU", D.Cpu * 100, Math.Round(D.Cpu * 100) + "%");
             set("Memory", m.load, string.Format("{0:0.0} of {1:0.0} GB", (m.a - m.b) / GB, m.a / GB));
             set("Drive C", used / c.TotalSize * 100, string.Format("{0:0} GB free", c.TotalFreeSpace / GB));
+            Bg(Gpu.Read, delegate(Gpu.Reading r) { if (r == null) return; set("Graphics card", r.Load, Math.Round(r.Load) + "%" + (r.Temp < 0 ? "" : ", " + r.Temp + "\u00B0C") + (r.Total == 0 ? "" : string.Format(", {0:0.0} of {1:0} GB", r.Used / GB, r.Total / GB))); bars["Graphics card"].Item1.Visibility = ((UIElement)bars["Graphics card"].Item2.Parent).Visibility = Visibility.Visible; });
             Bg(delegate
             {
                 var all = Process.GetProcesses();

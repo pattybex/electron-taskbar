@@ -11,8 +11,9 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-// What an open app looks like right now: a drop comes away from the app's icon, carrying it along, and pops open into one live
-// picture per window. It stays tied to the bar; on the way back it gathers itself and flows into the icon again (Blob.hlsl).
+// What an open app looks like right now: a drop comes away from the app's icon, carrying it along, and bursts open into one live
+// picture per window. It swings and throws off droplets like real water, stays tied to the bar, and on the way back it
+// gathers itself and splashes into the icon again (Blob.hlsl).
 // Windows draws the pictures itself, on the graphics card.
 // The window sits just behind the bar, so the drop really comes out from under it.
 public class Preview : Window
@@ -24,19 +25,23 @@ public class Preview : Window
     [DllImport("dwmapi")] public static extern int DwmQueryThumbnailSourceSize(IntPtr id, out SIZE s);
     [DllImport("dwmapi")] public static extern int DwmUpdateThumbnailProperties(IntPtr id, ref THUMB p);
 
-    const double Tall = 168, Deep = Tall + 67, Pad = 14, Ball = 30, Hidden = .17; // height of a picture, of the open panel, room around it, size of the drop, how far it can go before it shows
+    const double Tall = 168, Deep = Tall + 67, Pad = 42, Ball = 30, Hidden = .17; // height of a picture, of the open panel, room around it, size of the drop, how far it can go before it shows
     class Live { public IntPtr Id; public Win Of; public TextBlock Name; public FrameworkElement At; public Size Source; public Native.RECT Was, Before; public byte Seen, SeenBefore; }
     class Lift { public readonly Spring K = new Spring(1); public readonly ScaleTransform S = new ScaleTransform(); }
     readonly Dock D; readonly Settings S;
     readonly Canvas all = new Canvas(); readonly Surface water = new Surface();
     readonly StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6), Height = Deep - 12 };
     readonly Image seed = new Image { Width = 24, Height = 24, IsHitTestVisible = false, Opacity = 0 }; readonly ScaleTransform seedSize = new ScaleTransform(); readonly TranslateTransform seedAt = new TranslateTransform(); // the icon the drop carries
-    readonly ScaleTransform grow = new ScaleTransform(); readonly TranslateTransform place = new TranslateTransform();
+    readonly MatrixTransform place = new MatrixTransform();
     readonly List<Live> live = new List<Live>(); readonly List<Lift> lifts = new List<Lift>();
     readonly DispatcherTimer open = new DispatcherTimer(), close = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) }; // long enough to cross from the icon to the picture
-    // out: how far it is from the icon (0) to its place (1); wide and high: its size in the same way; x: its middle; foot: where it stands on the bar; span: width of the open panel; wob: how much it still wobbles
-    readonly Spring outward = new Spring(0), wide = new Spring(0), high = new Spring(0), x = new Spring(0), foot = new Spring(0), span = new Spring(0), wob = new Spring(0);
-    double dpi = 1, reach, age; int dir, asked, settle; // dir: 1 comes up from a bar at the bottom, -1 down from the top
+    // outward: how far it is from the icon (0) to its place (1); wide and high: its size in the same way; left and right: the sides of the open panel; foot: where it stands on the bar; lean: how far its top hangs back; show: how much of the cards is there; puff: how far it is blown up beyond its size
+    readonly Spring outward = new Spring(0), wide = new Spring(0), high = new Spring(0), left = new Spring(0), right = new Spring(0), foot = new Spring(0), lean = new Spring(0), show = new Spring(1), puff = new Spring(0);
+    double dpi = 1, reach, goal, stir, wet, gulp = 9; int dir, asked, settle, ahead; // dir: 1 comes up from a bar at the bottom, -1 down from the top; goal: width of the open panel; stir: how lively the water is; gulp: where a swelling runs along the neck, 0 to 1; wet: how much the bar still shows of the splash; ahead: which side goes first
+    // The surface swings the way a drop's does: the more crests, the faster, and the sooner it is over. Two waves each, a quarter turn apart, so a push can come from anywhere.
+    readonly Spring[] swing = Enumerable.Range(0, 8).Select(i => new Spring(0)).ToArray(); static readonly double[] Beat = { 21, 37, 55, 76 }, Fade = { 10.5, 15, 22, 32 };
+    class Bead { public int Kind; public double X, Y, U, V, R, Far; } // a loose droplet. 1: thrown off, Far from the edge in the direction X, Y; 2: left behind, Far says how hard it is pulled along; 3: spray from the bar
+    readonly Bead[] beads = Enumerable.Range(0, 8).Select(i => new Bead()).ToArray(); readonly Random any = new Random();
     AppItem app, next; string shown = ""; IntPtr hwnd; bool leaving, home; Rect body, neck, area; Color hue; // home: the drop has touched the bar again
     Blob glass; Backdrop seen; double light = 1; Brush behind, tint;
     static readonly Pen rim = Goo.Ice(new Pen(Goo.Ice(new LinearGradientBrush(Color.FromArgb(0x78, 255, 255, 255), Color.FromArgb(0x24, 255, 255, 255), 90)), 1.2));
@@ -46,12 +51,12 @@ public class Preview : Window
         D = d; S = s; Title = "Electron preview"; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; Background = Brushes.Transparent;
         ShowInTaskbar = false; Topmost = true; ShowActivated = false; Content = all;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize = 12;
-        row.RenderTransform = new TransformGroup { Children = { grow, place } }; all.Children.Add(water); all.Children.Add(row);
+        row.RenderTransform = place; all.Children.Add(water); all.Children.Add(row);
         seed.RenderTransform = new TransformGroup { Children = { seedSize, seedAt } }; RenderOptions.SetBitmapScalingMode(seed, BitmapScalingMode.Linear); all.Children.Add(seed);
         d.Moved += delegate { if (Out && !Loop.Runs(Step)) Put(); }; // the neck follows the water
         Closing += delegate(object o, System.ComponentModel.CancelEventArgs e) { e.Cancel = !D.gone; };
         open.Tick += delegate { open.Stop(); Ask(next); };
-        close.Tick += delegate { Leave(); };
+        close.Tick += delegate { Leave(); }; soon.Tick += delegate { Told(); };
         MouseEnter += delegate { open.Stop(); close.Stop(); };
         MouseLeave += delegate { Away(); };
     }
@@ -71,7 +76,13 @@ public class Preview : Window
     {
         open.Stop(); close.Stop(); asked++;
         if (!Out || leaving) return;
-        leaving = true; home = false; Room(true); Loop.Run(Step);
+        leaving = true; home = false; Room(true); Push(-150, Math.PI / 2); gulp = -.3;
+        for (int i = 0; i < 6 && wide.X > .5; i++) // its corners cannot keep up
+        {
+            var b = beads[i]; double a = (i % 2 == 0 ? 1 : -1) * new[] { .9, .93, .55 }[i / 2], up = new[] { -.8, .1, -.88 }[i / 2];
+            b.Kind = 2; b.X = (left.X + right.X) / 2 - D.Area.X + a * (right.X - left.X) / 2; b.Y = Low - Deep / 2 + up * Deep / 2; b.U = b.V = 0; b.R = 7.5 - i * .6; b.Far = 340 + any.NextDouble() * 420;
+        }
+        Loop.Run(Step);
     }
     public async void Ask(AppItem a) // opens it; first a picture of what will be behind it
     {
@@ -105,8 +116,19 @@ public class Preview : Window
     public void Check() // windows open, close and change their names while we are looking at them
     {
         if (!Out || leaving) return;
+        app.Windows.RemoveAll(w => !Native.IsWindowVisible(w.H)); // an app that is not pinned leaves the bar with its last window, and nobody updates its list any more
         if (app.Windows.Count == 0 || app.Tile == null) Leave(); else if (Key(app) != shown) Open(app, D.CentreOf(app.Tile));
         else foreach (var l in live) if (l.Name.Text != l.Of.Title) l.Name.Text = l.Of.Title; // a new title is no reason to build it all again
+    }
+
+    // Closing or minimising a window: its card answers at once, and goes as soon as the window has done it.
+    readonly DispatcherTimer soon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) }; IntPtr told; bool small; DateTime patience;
+    void Tell(IntPtr h, UIElement card, Action<IntPtr> order) { told = h; small = Native.IsIconic(h); patience = DateTime.Now.AddSeconds(4); card.Opacity = .4; order(h); soon.Start(); }
+    void Told()
+    {
+        bool gone = !Native.IsWindowVisible(told); if (!gone && Native.IsIconic(told) == small && DateTime.Now < patience) return;
+        soon.Stop(); foreach (UIElement c in row.Children) c.Opacity = 1; // still there: it may ask something first, such as whether to save
+        if (gone) D.Tick(); Check();
     }
 
     public bool Out; public event Action Changed; // Out: there is a preview to see. Its window stays ready in between, without any place on the screen: showing it anew would hold up the first frames.
@@ -134,7 +156,7 @@ public class Preview : Window
     public void Rest() { if (!Out && IsVisible) Hide(); } // while the bar is away
     public void Open(AppItem a, double centre)
     {
-        bool fresh = !Out; Ready();
+        bool fresh = !Out, under = fresh || leaving && home && outward.X < Hidden; Ready(); // under: there is nothing to see of it, so it can start from anywhere
         if (app != a || fresh || leaving) { if (app != null && app != a && !fresh) D.BlobOut(app, false); D.BlobOut(a, true); }
         open.Stop(); app = a; shown = Key(a); leaving = false;
         bool shader = Pane.Works && (fresh ? seen != null : glass != null); if (!shader) { glass = null; water.Dye(null); } else if (glass == null) water.Dye(glass = new Blob());
@@ -147,15 +169,16 @@ public class Preview : Window
         foreach (var w in a.Windows) row.Children.Add(Card(a, w, most));
         row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double pw = row.DesiredSize.Width;
-        x.To = Math.Max(D.Area.X + 10 + pw / 2, Math.Min(D.Area.Right - 10 - pw / 2, centre)); foot.To = centre; span.To = pw;
-        if (fresh)
+        double x = Math.Max(D.Area.X + 10 + pw / 2, Math.Min(D.Area.Right - 10 - pw / 2, centre)), was = (left.X + right.X) / 2; left.To = x - pw / 2; right.To = x + pw / 2; foot.To = centre; goal = pw;
+        if (under)
         {
-            foreach (var s in new[] { outward, wide, high, wob, x, foot, span }) { s.V = 0; s.X = s.To; }
-            wide.X = high.X = wide.To = high.To = wob.X = wob.To = 0; age = 0; outward.X = Hidden;
+            foreach (var s in new[] { outward, wide, high, left, right, foot, lean, show, puff }.Concat(swing)) { s.V = 0; s.X = s.To; }
+            wide.X = high.X = wide.To = high.To = lean.X = lean.To = 0; show.X = show.To = 1; stir = 1; outward.X = Hidden; outward.V = 4; gulp = 9; foreach (var b in beads) b.Kind = 0;
         }
-        outward.To = 1;
-        double l = Math.Min(Math.Min(x.X - span.X / 2, x.To - pw / 2), Math.Min(foot.X, foot.To) - 40), r = Math.Max(Math.Max(x.X + span.X / 2, x.To + pw / 2), Math.Max(foot.X, foot.To) + 40); // everything it will pass over; only this is drawn
-        area = new Rect(Math.Floor(l - D.Area.X - 2 * Pad), 0, Math.Ceiling(r - l + 4 * Pad), Height); area.Intersect(new Rect(0, 0, Width, Height));
+        else { ahead = Math.Sign(x - was); show.X = Math.Min(show.X, .15); show.V = 0; if (Math.Abs(x - was) > 4) Push(150, ahead > 0 ? Math.PI : 0, .4); } // the side in front goes first, the rest is pulled along
+        outward.To = show.To = 1;
+        double l = Math.Min(Math.Min(left.X, left.To), Math.Min(foot.X, foot.To) - 60), r = Math.Max(Math.Max(right.X, right.To), Math.Max(foot.X, foot.To) + 60); // everything it will pass over; only this is drawn
+        area = new Rect(Math.Floor(l - D.Area.X - 60), 0, Math.Ceiling(r - l + 120), Height); area.Intersect(new Rect(0, 0, Width, Height));
         if (glass != null)
         {
             water.Paint(dc => dc.DrawRectangle(faint, null, area)); glass.Set(Blob.Size, area.Width, area.Height, dpi, dir); glass.Set(Blob.Map, 1 / Width, 1 / Height, area.X / Width, 0);
@@ -194,11 +217,11 @@ public class Preview : Window
         double wide = ok ? Math.Max(Math.Min(150, most), Math.Min(most, Tall * s.W / s.H)) : Math.Min(190, most);
         l.Source = ok ? new Size(s.W, s.H) : new Size();
 
-        var icon = a.Icon == null ? null : a.Icon.Source; IntPtr h = w.H; bool small = Native.IsIconic(h);
+        var icon = a.Icon == null ? null : a.Icon.Source; IntPtr h = w.H; bool small = Native.IsIconic(h); Button b = null;
         var head = new DockPanel { Margin = new Thickness(2, 0, 0, 7), Height = 34 };
         Action<Button> right = delegate(Button x) { DockPanel.SetDock(x, System.Windows.Controls.Dock.Right); head.Children.Add(x); };
-        right(Button("\uE8BB", "Close " + w.Title, delegate { Native.PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }));
-        if (wide >= 190) right(small ? Button("\uE923", "Restore " + w.Title, delegate { Leave(); Dock.Focus(h); }) : Button("\uE921", "Minimise " + w.Title, delegate { Native.ShowWindowAsync(h, 6); }));
+        right(Button("\uE8BB", "Close " + w.Title, delegate { Tell(h, b, Native.Shut); }));
+        if (wide >= 190) right(small ? Button("\uE923", "Restore " + w.Title, delegate { Leave(); Dock.Focus(h); }) : Button("\uE921", "Minimise " + w.Title, delegate { Tell(h, b, Native.Minimise); }));
         head.Children.Add(new Image { Source = icon, Width = 24, Height = 24, Margin = new Thickness(0, 0, 9, 0) });
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; head.Children.Add(words);
         TextBlock app = Dock.Text(Dock.NameOf(a) + (small ? ", minimised" : ""), 12.5, true, "TextBrush"), name = Dock.Text(w.Title, 11, false, "SubBrush"); l.Of = w; l.Name = name;
@@ -210,10 +233,10 @@ public class Preview : Window
         l.At = pic;
         var sp = new StackPanel { Width = wide }; sp.Children.Add(head); sp.Children.Add(pic);
         var up = new Lift(); lifts.Add(up);
-        var b = new Button { Content = sp, Padding = new Thickness(7), Focusable = false, Style = (Style)Application.Current.Resources["Flat"], RenderTransformOrigin = new Point(.5, .5), RenderTransform = up.S };
+        b = new Button { Content = sp, Padding = new Thickness(7), Focusable = false, Style = (Style)Application.Current.Resources["Flat"], RenderTransformOrigin = new Point(.5, .5), RenderTransform = up.S };
         AutomationProperties.SetName(b, w.Title);
         b.Click += delegate { Leave(); Dock.Focus(w.H); };
-        b.MouseEnter += delegate { up.K.To = 1.035; Loop.Run(Step); }; b.MouseLeave += delegate { up.K.To = 1; Loop.Run(Step); };
+        b.MouseEnter += delegate { up.K.To = 1.035; if (!leaving && high.X > .9) Push(55, Math.Atan2(-.3, b.TranslatePoint(new Point(b.ActualWidth / 2, 0), row).X * 2 / Math.Max(1, row.ActualWidth) - 1), .4); Loop.Run(Step); }; b.MouseLeave += delegate { up.K.To = 1; Loop.Run(Step); };
         return b;
     }
     static Button Button(string glyph, string name, Action click)
@@ -233,7 +256,7 @@ public class Preview : Window
     // Windows moves the pictures at once, our own drawing shows up two frames later: hold them back, or they stick out of the drop.
     void Lay(Live l, uint flags) // flags: 1 place, 4 opacity, 8 visible
     {
-        byte now = (byte)(255 * Goo.Smooth((Math.Min(wide.X, high.X) - .4) / .45));
+        byte now = (byte)(255 * Goo.Smooth((Math.Min(wide.X, high.X) - .5) / .38) * Goo.Smooth(show.X));
         var p = new THUMB { flags = flags, opacity = Math.Min(now, l.SeenBefore), visible = l.Source.Width > 0 ? 1 : 0 };
         if (l.Source.Width > 0)
         {
@@ -250,21 +273,39 @@ public class Preview : Window
     void Clear() { foreach (var l in live) DwmUnregisterThumbnail(l.Id); live.Clear(); lifts.Clear(); row.Children.Clear(); }
 
     static double Mix(double a, double b, double k) { return a + (b - a) * k; }
+    double Low { get { return Height - reach * outward.X + (1 - outward.X) * Ball / 2; } } // its lower edge
+    void Push(double speed, double from, double sharp = .8) // a knock from that side sets the surface swinging; sharp: how much of it goes into the small waves
+    {
+        for (int i = 0; i < 4; i++) { double v = speed * Math.Pow(sharp, i), turn = (i + 2) * (from + (any.NextDouble() - .5) * .5); swing[i].Push(v * Math.Cos(turn)); swing[i + 4].Push(v * Math.Sin(turn)); }
+    }
+    // Heights here count towards the bar, so a bar at the top is the same picture upside down.
     void Put()
     {
-        // Heights here count towards the bar, so a bar at the top is the same picture upside down.
-        double k = outward.X, open = Goo.Clamp(Math.Min(wide.X, high.X)), W = Math.Max(8, Mix(Ball, span.X, wide.X)), H = Math.Max(8, Mix(Ball, Deep, high.X));
-        double stand = foot.X - D.Area.X, mid = Mix(foot.X, x.X, Goo.Smooth(k)) - D.Area.X, low = Height - reach * k + (1 - k) * Ball / 2;
-        double r = Math.Min(Mix(60, 16, Goo.Smooth(open)), Math.Min(W, H) / 2), half = Mix(Ball * .42, 7, Goo.Smooth(k)), rise = D.Rise(foot.X), before = D.Rise(foot.X - 16), after = D.Rise(foot.X + 16), edge = Height - D.BarHeight / 2 + S.Gap - rise; // edge: of the water
-        double side = Math.Max(0, W / 2 - r - half), leaves = Math.Max(mid - side, Math.Min(mid + side, stand)), firm = Goo.Smooth((k - .12) / .2);
+        double k = outward.X, open = Goo.Clamp(Math.Min(wide.X, high.X)), span = right.X - left.X, pull = (1 - Goo.Smooth(open * 1.4)) * Math.Min(.5, Math.Abs(outward.V) * .05); // pull: speed draws the drop out
+        double W = Math.Max(8, Mix(Ball, span, wide.X) * (1 - pull * .55) + 2 * puff.X), H = Math.Max(8, Mix(Ball, Deep, high.X) * (1 + pull) - Math.Min(20, Math.Max(0, span - goal) * .08) * open + 2 * puff.X), round = 1 - Goo.Smooth((open - .12) / .5);
+        double stand = foot.X - D.Area.X, mid = Mix(foot.X, (left.X + right.X) / 2, Goo.Smooth(k)) - D.Area.X, low = Low;
+        double r = Math.Min(Mix(Mix(60, 16, Goo.Smooth(open * 1.3)), 46, Goo.Clamp(puff.X / 9)), Math.Min(W, H) / 2), half = Mix(Ball * .42, 7, Goo.Smooth(k)), rise = D.Rise(foot.X), before = D.Rise(foot.X - 16), after = D.Rise(foot.X + 16), edge = Height - D.BarHeight / 2 + S.Gap - rise; // edge: of the water
+        double side = Math.Max(0, W / 2 - r - half), leaves = Math.Max(mid - side, Math.Min(mid + side, stand)), firm = Goo.Smooth((k - .12) / .2), swell = gulp > 1.3 ? 0 : 8 * Goo.Smooth(1 - Math.Abs(gulp - .5) / .8);
         body = new Rect(mid - W / 2, dir > 0 ? low - H : Height - low, W, H); neck = new Rect(stand - half, dir > 0 ? low : 0, 2 * half, Math.Max(0, Height - low));
-        D.Tie(foot.X, half + 8, firm, S.IconSize * S.Grow() * 1.2 + 2);
+        if (leaving && home) D.Tie(foot.X, 26, Goo.Smooth(wet * 2.5), 4); else D.Tie(foot.X, half + 8 + swell * Goo.Smooth(1 - Math.Abs(gulp - 1) * 2), firm, S.IconSize * S.Grow() * 1.2 + 2);
         if (glass != null)
         {
             glass.Set(Blob.Body, mid - area.X, low - H / 2, W / 2, H / 2); glass.Set(Blob.Neck, leaves - area.X, stand - area.X, edge, half);
-            glass.Set(Blob.Lie, (before - after) / 32, (rise - (before + after) / 2) / 256, 0, 0);
-            glass.Set(Blob.Form, r, 4.5, light, D.BarLight(light)); glass.Set(Blob.Look, S.Style == "White" ? 1 : 0, wob.X * 5, age * 16 % (2 * Math.PI), 0);
+            glass.Set(Blob.Lie, (before - after) / 32, (rise - (before + after) / 2) / 256, gulp, swell);
+            glass.Set(Blob.Form, r, (leaving && home ? 3 : Mix(4.5, 8, stir)) * .69, light, D.BarLight(light)); glass.Set(Blob.Look, S.Style == "White" ? 1 : 0, stir, round, lean.X);
             glass.Set(Blob.Hue, hue.R / 255.0, hue.G / 255.0, hue.B / 255.0, .8 * (1 - Goo.Smooth(open * 1.7)));
+            glass.Set(Blob.Swing, swing[0].X, swing[1].X, swing[2].X, swing[3].X); glass.Set(Blob.Turn, swing[4].X, swing[5].X, swing[6].X, swing[7].X);
+            for (int i = 0; i < 2; i++) // droplets
+            {
+                double[] bx = new double[4], by = new double[4], br = new double[4];
+                for (int j = 0; j < 4; j++)
+                {
+                    var b = beads[i * 4 + j]; if (b.Kind == 0) { bx[j] = by[j] = -9999; continue; }
+                    double px = b.X, py = b.Y; if (b.Kind == 1) { double n = Mix(7, 2, round), f = Math.Pow(Math.Pow(Math.Abs(b.X), n) + Math.Pow(Math.Abs(b.Y), n), -1 / n); px = mid + b.X * (f * W / 2 + b.Far); py = low - H / 2 + b.Y * (f * H / 2 + b.Far); }
+                    bx[j] = px - area.X; by[j] = py; br[j] = b.Kind == 1 ? b.R * Goo.Smooth((b.Far + b.R) / (1.6 * b.R)) : b.R;
+                }
+                glass.Set(i == 0 ? Blob.X1 : Blob.X2, bx[0], bx[1], bx[2], bx[3]); glass.Set(i == 0 ? Blob.Y1 : Blob.Y2, by[0], by[1], by[2], by[3]); glass.Set(i == 0 ? Blob.R1 : Blob.R2, br[0], br[1], br[2], br[3]);
+            }
         }
         else
         {
@@ -279,28 +320,68 @@ public class Preview : Window
             var shape = Goo.Ice(Geometry.Combine(new RectangleGeometry(new Rect(mid - W / 2, low - H, W, H), r, r), tie, GeometryCombineMode.Union, dir > 0 ? null : new ScaleTransform(1, -1, 0, Height / 2)));
             water.Paint(delegate(DrawingContext dc) { if (behind != null) dc.DrawGeometry(behind, null, shape); dc.DrawGeometry(tint, rim, shape); });
         }
-        grow.ScaleX = W / Math.Max(1, span.To); grow.ScaleY = H / Deep; place.X = body.X; place.Y = body.Y; row.Opacity = Goo.Smooth((open - .3) / .5);
+        // The cards keep their proportions and stay inside, however the water around them stretches.
+        double size = Math.Min(1, Math.Min(W / Math.Max(1, goal), H / Deep)), hang = lean.X * dir * size, cx = body.X + (W - goal * size) / 2, cy = body.Y + (H - Deep * size) / 2;
+        place.Matrix = new Matrix(size, 0, hang, size, cx - hang * Deep / 2, cy); row.Opacity = Goo.Smooth((open - .35) / .45) * Goo.Smooth(show.X);
         // The icon rides in the middle of the drop, and from there to its place in the first title.
-        double go = Goo.Smooth((open - .08) / .6), big = Mix(Ball * .62 / 24, Math.Min(grow.ScaleX, grow.ScaleY), go); seedSize.ScaleX = seedSize.ScaleY = big;
-        seedAt.X = body.X + Mix(W / 2, 27 * grow.ScaleX, go) - 12 * big; seedAt.Y = body.Y + Mix(H / 2, 30 * grow.ScaleY, go) - 12 * big; seed.Opacity = 1 - Goo.Smooth((open - .6) / .3);
+        double go = Goo.Smooth((open - .08) / .6), big = Mix(Ball * .62 / 24, size, go); seedSize.ScaleX = seedSize.ScaleY = big;
+        seedAt.X = Mix(body.X + W / 2, cx + 27 * size, go) - 12 * big; seedAt.Y = Mix(body.Y + H / 2, cy + 30 * size, go) - 12 * big; seed.Opacity = 1 - Goo.Smooth((open - .6) / .3);
+    }
+    bool Drops(double dt) // moves the droplets; true while there are any
+    {
+        bool some = false; double mx = Mix(foot.X, (left.X + right.X) / 2, Goo.Smooth(outward.X)) - D.Area.X, my = Low - Mix(Ball, Deep, high.X) / 2, sea = Height - D.BarHeight / 2 + S.Gap;
+        foreach (var b in beads)
+        {
+            if (b.Kind == 0) continue;
+            if (b.Kind == 1) { b.U += (-330 * (b.Far + b.R) - 8 * b.U) * dt; b.Far += b.U * dt; if (b.U < 0 && b.Far < -b.R) b.Kind = 0; } // the skin pulls it back in
+            else if (b.Kind == 2)
+            {
+                b.U += ((mx - b.X) * b.Far - b.U * 25) * dt; b.V += ((my - b.Y) * b.Far - b.V * 25) * dt; b.X += b.U * dt; b.Y += b.V * dt;
+                double dx = (mx - b.X) / Mix(Ball, right.X - left.X, wide.X) * 2, dy = (my - b.Y) / Mix(Ball, Deep, high.X) * 2; if (wide.X < .3 && dx * dx + dy * dy < 1.3) b.R -= 130 * dt; if (b.R < 1 || home && b.Y > sea) b.Kind = 0; // swallowed
+            }
+            else { b.V += 2300 * dt; b.X += b.U * dt; b.Y += b.V * dt; if (b.V > 0 && b.Y > sea + b.R + 2) b.Kind = 0; }
+            some |= b.Kind != 0;
+        }
+        return some;
+    }
+    void Burst() // it bursts open and throws off droplets
+    {
+        Push(330, 0); puff.Push(260); gulp = 1.3; double turn = any.NextDouble() * .5;
+        for (int i = 0; i < 6; i++) { double a = -Math.PI * (.5 + new[] { -.44, -.22, .06, .27, .46, -.62 }[i]) + turn - .25; var b = beads[i]; b.Kind = 1; b.X = Math.Cos(a); b.Y = Math.Sin(a); b.R = 4 + any.NextDouble() * 5; b.Far = -b.R; b.U = 480 + any.NextDouble() * 420; }
+    }
+    void Splash() // the bar takes it in
+    {
+        double sea = Height - D.BarHeight / 2 + S.Gap;
+        for (int i = 0; i < 6; i++) { var b = beads[7 - i]; double a = (i - 2.5) / 2.5; b.Kind = 3; b.X = foot.X - D.Area.X + a * 15; b.Y = sea + 3; b.U = a * 140 + (any.NextDouble() - .5) * 90; b.V = (-270 - any.NextDouble() * 190) * (1 - Math.Abs(a) * .3); b.R = 1.8 + any.NextDouble() * 2.8; } // a crown, high in the middle
+        wet = 1;
     }
     bool Step(double dt)
     {
         if (!Out) return false;
-        bool busy = false, still = S.PanelFx == "Off" || !SystemParameters.ClientAreaAnimation; age += dt;
+        bool busy = false, still = S.PanelFx == "Off" || !SystemParameters.ClientAreaAnimation;
         if (leaving) { wide.To = high.To = 0; outward.To = still || Math.Max(wide.X, high.X) < .4 ? 0 : .9; } // gathers itself first, then flows home
-        else { outward.To = 1; if (wide.To == 0 && (still || outward.X > .5)) { wide.To = high.To = 1; wob.V = 16; } } // comes away as a drop, then pops open
-        if (still) foreach (var s in new[] { outward, wide, high, x, foot, span, wob }) { s.X = s.To; s.V = 0; }
-        else for (int i = 0, n = Loop.Steps(dt); i < n; i++)
+        else { outward.To = 1; if (wide.To == 0 && (still || outward.X > .5)) { wide.To = high.To = 1; if (!still) Burst(); } } // comes away as a drop, then bursts open
+        double fast = (left.V + right.V) / 2; lean.To = Math.Max(-.09, Math.Min(.09, fast * .00006));
+        if (still) { foreach (var s in new[] { outward, wide, high, left, right, foot, lean, show, puff }.Concat(swing)) { s.X = s.To; s.V = 0; } foreach (var b in beads) b.Kind = 0; stir = 0; gulp = 9; }
+        else
         {
-            double h = dt / n;
-            busy = outward.Step(h, leaving ? 640 : 760, leaving ? 47 : 45) | high.Step(h, leaving ? 820 : 520, leaving ? 54 : 34) | wide.Step(h, leaving ? 900 : 430, leaving ? 57 : 31) | x.Step(h, 380, 38) | foot.Step(h, 460, 42) | span.Step(h, 380, 38) | wob.Step(h, 420, 15);
-            foreach (var l in lifts) busy |= l.K.Step(h, 380, 26);
+            for (int i = 0, n = Loop.Steps(dt); i < n; i++)
+            {
+                double h = dt / n, loose = Mix(1, .5, Goo.Clamp(wide.X)); // a big drop swings slower than a small one
+                busy = outward.Step(h, leaving ? 640 : 700, leaving ? 45 : 39) | high.Step(h, leaving ? 820 : 500, leaving ? 54 : 31) | wide.Step(h, leaving ? 900 : 400, leaving ? 57 : 25)
+                    | left.Step(h, ahead < 0 ? 520 : 300, ahead < 0 ? 42 : 31) | right.Step(h, ahead > 0 ? 520 : 300, ahead > 0 ? 42 : 31) | foot.Step(h, 460, 42) | lean.Step(h, 260, 15) | show.Step(h, 800, 56) | puff.Step(h, 190, 17);
+                for (int j = 0; j < 8; j++) { var q = swing[j]; busy |= q.Step(h, Beat[j % 4] * Beat[j % 4] * loose, Fade[j % 4]); if (Math.Abs(q.X) < .1 && Math.Abs(q.V) < 2) q.X = q.V = 0; } // nobody sees less than that
+                foreach (var l in lifts) busy |= l.K.Step(h, 380, 26);
+                busy |= Drops(h);
+            }
+            double lively = leaving || Math.Min(wide.X, high.X) < .85 ? 1 : Goo.Clamp(Math.Abs(fast) / 900); stir += (lively - stir) * (1 - Math.Exp(-dt * (lively > stir ? 30 : 6.5))); if (lively == 0 && stir < .008) stir = 0; else busy = true;
+            wet = Math.Max(0, wet - dt / .3);
+            if (gulp < 2) { gulp += (leaving ? 1 : -1) * dt / .13; if (gulp < -.3 || gulp > 1.3) gulp = leaving && !home ? -.3 : 9; busy = true; }
         }
         foreach (var l in lifts) l.S.ScaleX = l.S.ScaleY = l.K.X;
-        if (leaving && !home && outward.X < .4) { home = true; D.BlobOut(app, false); } // the icon takes it in
-        if (leaving && outward.X < Hidden && Math.Max(wide.X, high.X) < .12) { D.Tie(foot.X, 0, 0, 0); Native.Only(hwnd, Nowhere, Nowhere); Clear(); Forget(); picture = null; Out = false; Changed(); return false; }
-        bool moves = leaving || wide.X != 1 || high.X != 1; // the words are one picture while it opens, and sharp text again after
+        if (leaving && !home && outward.X < .4) { home = true; D.BlobOut(app, false); if (!still) Splash(); } // the icon takes it in
+        if (leaving && outward.X < Hidden && Math.Max(wide.X, high.X) < .12 && beads.All(b => b.Kind == 0)) { D.Tie(foot.X, 0, 0, 0); Native.Only(hwnd, Nowhere, Nowhere); Clear(); Forget(); picture = null; Out = false; Changed(); return false; }
+        bool moves = leaving || wide.X != 1 || high.X != 1 || left.X != left.To || right.X != right.To || lean.X != 0; // the words are one picture while it moves, and sharp text again after
         if (moves != (row.CacheMode != null)) row.CacheMode = moves ? Goo.Ice(new BitmapCache(dpi)) : null;
         Put(); foreach (var l in live) Lay(l, 1 | 4); if (past.Count > 0 && --lag == 0) Forget();
         settle = busy || leaving ? 0 : settle + 1; if (settle < 4) return true; // the pictures still have to catch up

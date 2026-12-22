@@ -28,6 +28,11 @@ public partial class Dock
     public static Dock At(double x, double y) { return All.OrderBy(d => Math.Max(0, Math.Max(d.scr.Left - x, x - d.scr.Right + 1)) + Math.Max(0, Math.Max(d.scr.Top - y, y - d.scr.Bottom + 1))).FirstOrDefault(); } // the nearest: a bar on its way out is just past the edge
     public static void Summon(string what) // the Windows key: where a panel is open already, or else where the mouse is
     {
+        if (what == "instead") // Windows' own menu was about to come up: open ours, also when it is open already
+        {
+            what = "start"; var d = All.FirstOrDefault(x => x.panel != null && !x.panel.Leaving && x.panelKind == what);
+            if (d != null) { Native.TakeFocus(new System.Windows.Interop.WindowInteropHelper(d.panel).Handle); return; }
+        }
         Native.POINT p; Native.GetCursorPos(out p);
         (All.FirstOrDefault(d => d.panel != null && !d.panel.Leaving) ?? At(p.X, p.Y)).Toggle(what);
     }

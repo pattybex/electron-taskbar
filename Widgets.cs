@@ -144,7 +144,7 @@ public class Weather
 
 public partial class Dock
 {
-    public class Widget { public FrameworkElement View; public Action Update, Second; } // Second: for the ones that count, every second
+    public class Widget { public FrameworkElement View; public Action Update, Second, Wave; } // Second: for the ones that count, every second. Wave: something can be heard
     readonly List<Widget> live = new List<Widget>(); readonly Dictionary<string, Widget> made = new Dictionary<string, Widget>(); // made: also the ones taken off, to be put back as they were
     readonly Dictionary<string, Button> anchors = new Dictionary<string, Button>(); // which button a panel opens above
     Weather forecast; string weatherNote = ""; Action weatherChanged;
@@ -160,6 +160,7 @@ public partial class Dock
             case "quick": return "Wi-Fi and volume"; case "tray": return "App tray"; case "playing": return "Now playing"; case "media": return "Player buttons"; case "game": return "Last played game"; case "ai": return "Claude usage";
             case "zone": return "World clock"; case "timer": return "Timer"; case "stopwatch": return "Stopwatch"; case "note": return "Note"; case "graph": return "CPU graph"; case "net": return "Internet speed"; case "disk": return "Drive space"; case "battery": return "Battery";
             case "volume": return "Volume"; case "mic": return "Microphone"; case "awake": return "Keep awake"; case "bin": return "Recycle Bin"; case "shot": return "Screenshot"; case "desktop": return "Show desktop";
+            case "waves": return "Sound waves"; case "mixer": return "Volume mixer"; case "output": return "Sound output"; case "gpu": return "Graphics card"; case "ping": return "Ping"; case "todo": return "To-do list"; case "pick": return "Colour picker";
         }
         return id;
     }
@@ -181,7 +182,7 @@ public partial class Dock
     }
     Button Open(object content, string id, string name, string panelName, bool preview)
     {
-        var b = Tile(content, name, delegate { Toggle(panelName); });
+        Button b = null; b = Tile(content, name, delegate { if (!preview) anchors[panelName] = b; Toggle(panelName); }); // two widgets can open the same panel
         if (!preview) anchors[panelName] = b;
         return b;
     }
@@ -376,6 +377,8 @@ public partial class Dock
         Array.Copy(history, 1, history, 0, history.Length - 1); history[history.Length - 1] = Cpu;
         foreach (var w in live) w.Update();
     }
+    public void Fresh(string id) { foreach (var d in All) { Widget w; if (d.made.TryGetValue(id, out w)) w.Update(); } }
+    public void Sound() { if (away == 0) foreach (var w in live) if (w.Wave != null) w.Wave(); }
     public void PlayPause()
     {
         if (Now != null) { Now.Position = Now.Here; Now.At = DateTime.UtcNow; Now.Playing = !Now.Playing; } // answer at once, the player follows

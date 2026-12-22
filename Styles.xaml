@@ -159,9 +159,9 @@
     </Setter>
   </Style>
   <Style x:Key="Choices" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
-    <Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="-5,0,-5,24"/><Setter Property="SelectedValuePath" Value="Tag"/>
+    <Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="-5,-5,-5,19"/><Setter Property="SelectedValuePath" Value="Tag"/>
     <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ListBoxItem">
-      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Margin" Value="5,0"/><Setter Property="Foreground" Value="#C4C4CC"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Margin" Value="5"/><Setter Property="Foreground" Value="#C4C4CC"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
         <Border x:Name="B" Background="#0DFFFFFF" BorderBrush="Transparent" BorderThickness="2" CornerRadius="14" Padding="5"><Viewbox StretchDirection="DownOnly"><ContentPresenter/></Viewbox></Border>
         <ControlTemplate.Triggers>

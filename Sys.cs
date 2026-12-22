@@ -26,6 +26,8 @@ public static class WinKey
     [DllImport("user32")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, ref KBD k);
     [DllImport("user32")] static extern short GetAsyncKeyState(int vk);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string s);
+    [DllImport("user32")] static extern IntPtr WindowFromPoint(Native.POINT p);
+    [DllImport("user32")] static extern void mouse_event(int f, int x, int y, int d, UIntPtr extra);
 
     public static volatile bool Enabled;
     static Action<string> on;
@@ -42,7 +44,7 @@ public static class WinKey
             // Windows drops the hook without a word if it ever answers late, and the key would open the old menu from then on. So put it back regularly.
             var again = new System.Windows.Forms.Timer { Interval = 15000 };
             again.Tick += delegate { UnhookWindowsHookEx(hook); hook = SetWindowsHookEx(13, keep, GetModuleHandle(null), 0); };
-            again.Start();
+            again.Start(); Watch();
             System.Windows.Forms.Application.Run();
         }) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
         t.Start();
@@ -57,6 +59,26 @@ public static class WinKey
     {
         if (n >= 0 && Enabled && k.extra != Native.Ours && Handle(k.vk, w.ToInt32() == 0x100 || w.ToInt32() == 0x104)) return (IntPtr)1;
         return CallNextHookEx(IntPtr.Zero, n, w, ref k);
+    }
+    // While a program with administrator rights is in front (Marvel Rivals, Task Manager), Windows keeps the keyboard from us, and the key opens its own menu.
+    // The search box of that menu, a program of its own, gets the focus some 50 ms before anything can be seen. Windows then refuses the focus to everyone,
+    // except to a window that is clicked: so we click one of ours, a dot under the mouse. Its menu then never appears, and ours takes over from the dot.
+    static Native.WinEvent front; static System.Windows.Forms.Form dot;
+    static void Watch()
+    {
+        dot = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, ShowInTaskbar = false, Opacity = .01 };
+        dot.MouseDown += delegate { on("instead"); }; dot.Deactivate += delegate { dot.Hide(); };
+        var early = dot.Handle; front = Missed; Native.SetWinEventHook(3, 3, IntPtr.Zero, front, 0, 0, 2);
+    }
+    static void Missed(IntPtr k, uint ev, IntPtr h, int obj, int child, uint th, uint tm)
+    {
+        if (!Enabled || Native.Class(h) != "Windows.UI.Core.CoreWindow") return;
+        uint pid; Native.GetWindowThreadProcessId(h, out pid);
+        if (!Regex.IsMatch(Native.ExeOf((int)pid), @"\\(SearchHost|StartMenuExperienceHost)\.exe$", RegexOptions.IgnoreCase)) return;
+        Native.POINT p; Native.GetCursorPos(out p);
+        dot.Show(); Native.SetWindowPos(dot.Handle, (IntPtr)(-1), p.X - 2, p.Y - 2, 5, 5, 0x10);
+        if (WindowFromPoint(p) != dot.Handle) { dot.Hide(); return; } // something lies over it: that must not get the click
+        mouse_event(2, 0, 0, 0, Native.Ours); mouse_event(4, 0, 0, 0, Native.Ours);
     }
     static bool Handle(int vk, bool down)
     {
@@ -224,9 +246,31 @@ public static class Audio
 {
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerator { }
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IEnum { int Skip(); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IDevice d); }
+    interface IEnum { [PreserveSig] int EnumAudioEndpoints(int flow, int state, out IDevices l); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IDevice d); }
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+    interface IDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int OpenPropertyStore(int how, out IProps p); [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id); }
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevices { [PreserveSig] int GetCount(out int n); [PreserveSig] int Item(int i, out IDevice d); }
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IProps { int a(); int b(); [PreserveSig] int GetValue(ref KEY k, out VALUE v); }
+    [StructLayout(LayoutKind.Sequential)] struct KEY { public Guid Set; public int Id; } [StructLayout(LayoutKind.Sequential)] struct VALUE { public ushort Kind; ushort a, b, c; public IntPtr P; IntPtr d; }
+    [DllImport("ole32")] static extern int PropVariantClear(ref VALUE v);
+    [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")] class Policy { } // not documented, but the same since Windows 7; every program that switches the sound output uses it
+    [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPolicy { int a(); int b(); int c(); int d(); int e(); int f(); int g(); int h(); int i(); int j(); [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role); }
+
+    public class Output { public string Id, Name; public bool Now; }
+    public static List<Output> Outputs() // speakers, headphones and screens the sound can come out of; from a background thread
+    {
+        var l = new List<Output>(); var e = (IEnum)new Enumerator(); IDevices all; IDevice d; int n; string id, now = null;
+        if (e.GetDefaultAudioEndpoint(0, 1, out d) == 0) d.GetId(out now);
+        if (e.EnumAudioEndpoints(0, 1, out all) != 0 || all.GetCount(out n) != 0) return l;
+        for (int i = 0; i < n; i++)
+        {
+            IProps p; VALUE v; var k = new KEY { Set = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), Id = 14 }; if (all.Item(i, out d) != 0 || d.GetId(out id) != 0 || d.OpenPropertyStore(0, out p) != 0 || p.GetValue(ref k, out v) != 0) continue;
+            l.Add(new Output { Id = id, Now = id == now, Name = (v.Kind == 31 ? Marshal.PtrToStringUni(v.P) : null) ?? "Sound output" }); PropVariantClear(ref v);
+        }
+        return l;
+    }
+    public static bool Use(string id) { var p = (IPolicy)new Policy(); bool ok = true; for (int role = 0; role < 3; role++) ok &= p.SetDefaultEndpoint(id, role) == 0; return ok; }
+
     [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IVolume
     {
@@ -268,9 +312,22 @@ public static class AppVolume
     [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface ISessions { [PreserveSig] int GetCount(out int n); [PreserveSig] int GetSession(int i, [MarshalAs(UnmanagedType.IUnknown)] out object s); }
     [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface ISession { int a(); int b(); int c(); int d(); int e(); int f(); int g(); int h(); int i(); int j(); int k(); [PreserveSig] int GetProcessId(out int pid); }
+    interface ISession { [PreserveSig] int GetState(out int s); int b(); int c(); int d(); int e(); int f(); int g(); int h(); int i(); int j(); int k(); [PreserveSig] int GetProcessId(out int pid); }
     [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface ISimple { [PreserveSig] int SetMasterVolume(float v, ref Guid g); [PreserveSig] int GetMasterVolume(out float v); }
+    internal interface ISimple { [PreserveSig] int SetMasterVolume(float v, ref Guid g); [PreserveSig] int GetMasterVolume(out float v); [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, ref Guid g); [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m); }
+
+    public static IEnumerable<Tuple<int, object>> Sessions() // every sound of the default output: the program it belongs to (0 for Windows itself), and the thing to set it with
+    {
+        var m = Audio.Open("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F") as IManager; ISessions all; int n;
+        if (m == null || m.GetSessionEnumerator(out all) != 0 || all.GetCount(out n) != 0) yield break;
+        for (int i = 0; i < n; i++)
+        {
+            object o; int pid, state; if (all.GetSession(i, out o) != 0) continue;
+            var s = o as ISession; if (s == null || s.GetState(out state) != 0 || state == 2 || s.GetProcessId(out pid) < 0) continue; // 2: its program has closed
+            yield return Tuple.Create(pid, o);
+        }
+    }
+
 
     static IEnumerable<ISimple> Of(string app) // app is the id the player gives Windows, such as "Spotify.exe" or "Chrome"
     {

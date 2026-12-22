@@ -95,8 +95,11 @@ public class Ripple
         int n = H.Length; bool busy = false;
         for (int i = 0; i < n; i++) aim[i] += (To[i] - aim[i]) * Math.Min(1, 45 * dt);
         for (int i = 0; i < n; i++)
-            V[i] += ((aim[i] - H[i]) * stiff + (H[i > 0 ? i - 1 : ring ? n - 1 : 0] + H[i < n - 1 ? i + 1 : ring ? 0 : i] - 2 * H[i]) * pull - V[i] * damp) * dt;
-        for (int i = 0; i < n; i++) { H[i] += V[i] * dt; busy |= Math.Abs(V[i]) > .5 || Math.Abs(H[i]) > .05 && To[i] < .05; }
+        {
+            double push = (aim[i] - H[i]) * stiff + (H[i > 0 ? i - 1 : ring ? n - 1 : 0] + H[i < n - 1 ? i + 1 : ring ? 0 : i] - 2 * H[i]) * pull;
+            V[i] += (push - V[i] * damp) * dt; busy |= Math.Abs(push) > .06 * stiff || Math.Abs(To[i] - aim[i]) > .05; // still when nothing pulls at it, also while it is being held up
+        }
+        for (int i = 0; i < n; i++) { H[i] += V[i] * dt; busy |= Math.Abs(V[i]) > .5; }
         return busy;
     }
     public void Keep(Ripple o) { int m = o.H.Length; for (int i = 0; i < H.Length; i++) { int j = i * m / H.Length; H[i] = o.H[j]; V[i] = o.V[j]; To[i] = o.To[j]; aim[i] = o.aim[j]; } } // goes on moving with another number of points
@@ -194,6 +197,7 @@ public class LiquidBar : Surface
     void Join() { Glass.SetValue(Pane.Neck, new Point4D(tieX - (ActualWidth - wide.X) / 2, Math.Max(1, tieHalf), tied, Down ? -1 : 1)); }
     public double Murk = .5; public bool Own; // how blurred the middle is; Own: the picture belongs to the bar and moves with it
     public void Splash(double x, double speed) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.V[i] += speed * Near(i, x, 16); Loop.Run(Step); }
+    public void Slosh(double speed) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.V[i] += speed * reach[i] * Math.Cos(at[i].X / Math.Max(1, ActualWidth) * 6 * Math.PI); Loop.Run(Step); } // all of it, as when a bowl is put down
     bool Step(double dt)
     {
         if (w == null) return false;

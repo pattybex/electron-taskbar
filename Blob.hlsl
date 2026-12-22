@@ -1,52 +1,68 @@
-// The preview of an app: a drop of the bar's own glass. Its body and the neck that ties it to the bar flow into each other.
-// Runs on the graphics card for every pixel. Lengths are in WPF units; "down" is towards the bar, also when the bar is at the top.
+// The drop an app's preview lives in: a body, a neck that stands on the bar and loose droplets, melted into one piece of water with the bar's edge.
+// Lengths are in WPF units, measured from the rectangle's corner; heights count towards the bar.
 sampler2D Under : register(s0); // the rectangle this is drawn on; not used
 sampler2D Sharp : register(s1); // what lies behind
 sampler2D Soft  : register(s2); // the same, very blurred
-float4 Size : register(c0); // the rectangle; pixels per unit; -1 when the bar is at the top
-float4 Map  : register(c1); // from the rectangle to the picture behind it: scale, start
-float4 Body : register(c2); // its middle, half its size
-float4 Neck : register(c3); // where it leaves the body, where it stands on the bar, how high the bar is there, half its width
-float4 Form : register(c4); // corner radius, how softly the parts join, how much light passes: in the body, in the bar
-float4 Tint : register(c5); // of the body
-float4 Foot : register(c6); // of the bar
-float4 Hue  : register(c7); // the app's colour, and how much of it the drop carries
-float4 Lie  : register(c9); // how the water of the bar lies around the neck: slope, bend
-float4 Look : register(c8); // 1 for the white style; how much it wobbles, and where in the wobble it is
+float4 Size  : register(c0);  // the rectangle; pixels per unit; -1 when the bar is at the top
+float4 Map   : register(c1);  // from the rectangle to the picture behind it: scale, start
+float4 Body  : register(c2);  // its middle, half its size
+float4 Neck  : register(c3);  // where it leaves the body, where it stands on the bar, how high the bar is there, half its width
+float4 Form  : register(c4);  // corner radius, how softly the parts join, how much light passes: in the body, in the bar
+float4 Tint  : register(c5);  // of the body
+float4 Foot  : register(c6);  // of the bar
+float4 Hue   : register(c7);  // the app's colour, and how much of it the drop carries
+float4 Look  : register(c8);  // 1 for the white style; how stirred up it is, 0 is the calm glass of the bar; how round the body is; how far it leans
+float4 Lie   : register(c9);  // how the water of the bar lies around the neck: slope, bend. A swelling that runs along the neck: where, how big
+float4 Swing : register(c10); // waves with 2, 3, 4 and 5 crests around the body
+float4 Turn  : register(c11); // the same waves, a quarter turn on
+float4 X1 : register(c12); float4 Y1 : register(c13); float4 R1 : register(c14); // eight droplets: middle, radius
+float4 X2 : register(c15); float4 Y2 : register(c16); float4 R2 : register(c17);
+
+float2 Times(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); } // adds two angles
+float2 Out(float2 q, float soft) { return normalize(max(q, 0) + exp2(min(q, 0) / soft)); } // which way out of a box with round corners is, without a crease inside
 
 float4 main(float2 uv : TEXCOORD) : COLOR
 {
-    float2 at = uv * Size.xy, p = float2(at.x, Size.w < 0 ? Size.y - at.y : at.y), c = p - Body.xy, g = c < 0 ? -1 : 1;
-    float2 q = abs(c) - Body.zw + Form.x, o = max(q, 0); float len = length(o);
-    float d1 = len + min(max(q.x, q.y), 0) - Form.x - Look.y * cos(3 * atan2(c.y / Body.w, c.x / Body.z) + Look.z);
-    float2 n1 = q.x > 0 && q.y > 0 ? o / max(len, .001) * g : q.x > q.y ? float2(g.x, 0) : float2(0, g.y);
+    float2 at = uv * Size.xy, p = float2(at.x, Size.w < 0 ? Size.y - at.y : at.y), c = p - Body.xy; c.x -= Look.w * c.y; float2 g = c < 0 ? -1 : 1;
+    // Of every part: how far outside it this is (d), and which way out is (n).
+    // The body: anything between an ellipse and a panel with round corners, with waves running around it.
+    float2 e = c / Body.zw, k = e / Body.zw, q = abs(c) - Body.zw + Form.x; float far = max(length(e), .001), kk = max(length(k), .00001), calm = saturate(far * far * 1.6);
+    float2 z1 = e / far, z2 = Times(z1, z1), z3 = Times(z2, z1), z4 = Times(z2, z2), z5 = Times(z4, z1); float4 cs = float4(z2.x, z3.x, z4.x, z5.x), sn = float4(z2.y, z3.y, z4.y, z5.y), many = float4(2, 3, 4, 5);
+    float d1 = lerp(length(max(q, 0)) + min(max(q.x, q.y), 0) - Form.x, (far - 1) * far / kk, Look.z) - (dot(Swing, cs) + dot(Turn, sn)) * calm;
+    float2 n1 = lerp(Out(q, 5) * g, k / kk, Look.z) - (dot(Turn * many, cs) - dot(Swing * many, sn)) * calm / (far * far) * float2(-k.y * Body.w / Body.z, k.x * Body.z / Body.w);
+    // the neck, which ends just inside the body
+    float low = Body.y + Body.w, tall = max(4, Neck.z - low), s = saturate((p.y - low) / tall), ease = s * s * (3 - 2 * s), x = clamp(p.x - Neck.y, -34, 34);
+    float lean = (Neck.y - Neck.x) * 6 * s * (1 - s) / tall, gulp = (p.y - low - Lie.z * tall) / 9, aside = p.x - lerp(Neck.x, Neck.y, ease), wide = sqrt(aside * aside + 5), half1 = Neck.w + Lie.w * exp2(-gulp * gulp);
+    float2 u = float2((wide - .35 - half1) / sqrt(1 + lean * lean), low - 8 - p.y) + 6; float d2 = length(max(u, 0)) + min(max(u.x, u.y), 0) - 6;
+    float2 n2 = Out(u, 2) * float2(aside / wide, -1); n2.y -= n2.x * lean;
+    // the droplets
+    float4 x1 = p.x - X1, y1 = p.y - Y1, x2 = p.x - X2, y2 = p.y - Y2, l1 = sqrt(x1 * x1 + y1 * y1 + .01), l2 = sqrt(x2 * x2 + y2 * y2 + .01), b1 = l1 - R1, b2 = l2 - R2, b = min(b1, b2); float loose = min(min(b.x, b.y), min(b.z, b.w)), near = min(d2, loose);
+    // the water of the bar around those two; a little further away it sinks below the bar itself
+    float rise = Lie.x + 2 * Lie.y * x, steep = sqrt(1 + rise * rise), d3 = (Neck.z + 1.2 + Lie.x * x + Lie.y * x * x - p.y) / steep + max(0, near - 4) * .35; float2 n3 = float2(rise, -1) / steep;
 
-    float low = Body.y + Body.w, tall = max(4, Neck.z - low), s = saturate((p.y - low) / tall), ease = s * s * (3 - 2 * s);
-    float side = p.x - lerp(Neck.x, Neck.y, ease), x = clamp(p.x - Neck.y, -34, 34);
-    float2 n2 = float2(side < 0 ? -1 : 1, 0); n2.y = -n2.x * (Neck.y - Neck.x) * 6 * s * (1 - s) / tall;
-    float l2 = length(n2), d2 = max((abs(side) - Neck.w) / l2, Body.y - p.y); n2 /= l2;
-    float2 n3 = float2(Lie.x + 2 * Lie.y * x, -1); float l3 = length(n3), d3 = (Neck.z + 1.2 + Lie.x * x + Lie.y * x * x - p.y) / l3; n3 /= l3; // the water itself, which the bar draws over this
+    // all of it melted together
+    float m = min(min(d1, near), d3); float3 w = exp2((m - float3(d1, d2, d3)) / Form.y); float4 w1 = exp2((m - b1) / Form.y), w2 = exp2((m - b2) / Form.y); float beads = dot(w1 + w2, 1), sum = w.x + w.y + w.z + beads;
+    float d = max(m - Form.y * log2(sum), min(d1, near - 15));
+    float2 n = n1 * w.x + n2 * w.y + n3 * w.z + float2(dot(w1 / l1, x1) + dot(w2 / l2, x2), dot(w1 / l1, y1) + dot(w2 / l2, y2)); n /= sum; float firm = max(length(n), .001); d /= clamp(firm, .75, 1.6); n /= max(firm, .5); n.y *= Size.w;
 
-    float m = min(d1, min(d2, d3)), e1 = exp((m - d1) / Form.y), e2 = exp((m - d2) / Form.y), e3 = exp((m - d3) / Form.y), d = m - Form.y * log(e1 + e2 + e3); // all parts at once, flowing together
-    float2 n = normalize(n1 * e1 + n2 * e2 + n3 * e3 + .0001); n.y *= Size.w;
-    d = max(d, min(d1, d2 - 15)); // of the water only what lies around the neck
+    // glass: the same as the bar's when it is calm, a thick lens of water when it is stirred up
+    float stir = Look.y, small = min(Body.z, Body.w), flat = min(17, small * .8), band = (w.x * lerp(flat, min(46, small * .92), stir) + w.y * lerp(flat, half1 + 3, stir) + w.z * flat + dot(w1, R1) + dot(w2, R2)) / sum;
+    float depth = max(0, -d), t = saturate(1 - depth / max(band, 2)), t2 = t * t;
+    float2 from = at * Map.xy + Map.zw, by = (n * (1 - sqrt(1 - t2 * .98)) * lerp(30, band * 1.25, stir) + stir * .14 * float2(c.x, c.y * Size.w) * (1 - ease)) * Map.xy; float clear = lerp(.86, .5, ease) * (1 - .5 * stir), split = .08 + .07 * stir;
+    float3 sharp = float3(tex2D(Sharp, from - by * (1 - split)).r, tex2D(Sharp, from - by).g, tex2D(Sharp, from - by * (1 + split)).b);
+    float3 col = lerp(sharp, tex2D(Soft, from - by).rgb, clear + (1 - clear) * smoothstep(.02 + .3 * stir, .6 + .35 * stir, t));
+    float grey = dot(col, float3(.3, .59, .11)), light = lerp(Form.z, Form.w, ease); float4 tint = lerp(Tint, Foot, ease); tint.a *= 1 - .45 * stir;
+    col = saturate(lerp(grey, col, 1.18 + .25 * stir)); col = Look.x > 0 ? 1 - (1 - col) * light : col * light; col = lerp(col, tint.rgb, tint.a);
+    col = lerp(col, Hue.rgb, Hue.w * (.26 + .5 * t2));
 
-    // the same glass as the bar's (Glass.hlsl), and exactly that where it touches the bar
-    float band = min(17, min(Body.z, Body.w) * .8), depth = max(0, -d), t = saturate(1 - depth / band), bend = (1 - sqrt(1 - t * t * .98)) * 30;
-    float2 from = at * Map.xy + Map.zw, by = n * bend * Map.xy; float clear = lerp(.86, .5, ease);
-    float3 sharp = float3(tex2D(Sharp, from - by * .92).r, tex2D(Sharp, from - by).g, tex2D(Sharp, from - by * 1.08).b);
-    float3 col = lerp(sharp, tex2D(Soft, from - by).rgb, clear + (1 - clear) * smoothstep(.02, .6, t));
-    float grey = dot(col, float3(.3, .59, .11)), light = lerp(Form.z, Form.w, ease); float4 tint = lerp(Tint, Foot, ease);
-    col = saturate(lerp(grey, col, 1.18));
-    col = Look.x > 0 ? 1 - (1 - col) * light : col * light;
-    col = lerp(col, tint.rgb, tint.a);
-    col = lerp(col, Hue.rgb, Hue.w * (.3 + .5 * t * t));
+    // light on it
+    float facing = dot(n, float2(.447, .894)), lit = abs(facing) * facing * facing * (.8 - .2 * n.y), rim = 1 - smoothstep(.2, 1.7, abs(depth - .7));
+    col *= 1 - .3 * t2 * (1 - lit) * (1 - Look.x); col += .055 * lerp(saturate(.5 - .5 * c.y / Body.w), 1, ease) + .02;
+    col += rim * (.16 + (.5 + .25 * stir) * lit) + t2 * t * (.03 + .13 * lit);
+    float3 film = saturate(abs(frac(facing * .32 + t * .55 + stir * .8 + float3(0, .667, .333)) * 6 - 3) - 1); // a thin skin splits white light into colours, as on a soap bubble
+    float glint = saturate(-facing); glint *= glint; glint *= glint; float line1 = (t - .66) * 9, sweep = dot(e, float2(.62, .3)) - 1.5 + 3 * stir;
+    col += stir * ((film * .85 + .15) * t2 * t2 * (.16 + .3 * lit) + glint * glint * exp2(-line1 * line1) * .75 + (1 - stir) * .5 * exp2(-sweep * sweep * 14));
 
-    float facing = abs(dot(n, float2(.447, .894))), lit = facing * facing * facing * (.8 - .2 * n.y), rim = 1 - smoothstep(.2, 1.7, abs(depth - .7));
-    col *= 1 - .3 * t * t * (1 - lit) * (1 - Look.x);
-    col += .055 * lerp(saturate(.5 - .5 * c.y / Body.w), 1, ease) + .02;
-    col += rim * (.16 + .5 * lit) + t * t * t * (.03 + .13 * lit);
-
-    float inside = saturate(.5 - d * Size.z), off = max(0, d), shade = .32 * exp(-off * off / 55);
+    float inside = saturate(.5 - d * Size.z), off = max(0, d), shade = .32 * exp(-off * off / (55 + 110 * stir));
     return float4(saturate(col) * inside, inside + (1 - inside) * shade);
 }

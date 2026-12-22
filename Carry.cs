@@ -167,7 +167,7 @@ public partial class Dock
     double BarScale { get { return bar.TranslatePoint(new Point(1, 0), fit).X - bar.TranslatePoint(new Point(0, 0), fit).X; } } // less than 1 when many apps made it shrink
     double OnBar(double x) { return (x - CentreOf(bar)) / BarScale + bar.ActualWidth / 2; }
     public double Rise(double x) { return liquid.Rise(OnBar(x)) * BarScale; } // how high the water stands there
-    public void Tie(double x, double half, double much, double up) { liquid.Tie(OnBar(x), half, much); if (S.Liquid) liquid.Hold(much == 0 ? 0 : OnBar(x), S.IconSize * .8, much * up); }
+    public void Tie(double x, double half, double much, double up) { liquid.Tie(OnBar(x), half, much); if (!S.Liquid) much = 0; liquid.Hold(much == 0 ? 0 : OnBar(x), S.IconSize * .8, much * up); } // also lets go when Liquid is turned off meanwhile
     public Color BarTint { get { return ((SolidColorBrush)liquid.Tint).Color; } }
     public double BarLight(double own) { return liquid.Own ? own : light; } // a photo says nothing about what lies behind the bar
     public event Action Moved { add { liquid.Moved += value; } remove { liquid.Moved -= value; } }
@@ -209,10 +209,10 @@ public class WidgetPage : Grid
     }
     void Fill()
     {
-        Section("Time and plans", "clock weather event zone timer stopwatch note".Split(' '));
-        Section("Your PC", ("system graph net disk" + (Dock.HasBattery ? " battery" : "") + " bin").Split(' '));
-        Section("Controls", "quick volume mic awake shot desktop tray".Split(' '));
-        Section("Music", "playing media".Split(' '));
+        Section("Time and plans", "clock weather event zone timer stopwatch note todo".Split(' '));
+        Section("Your PC", ("system graph gpu net ping disk" + (Dock.HasBattery ? " battery" : "") + " bin").Split(' '));
+        Section("Controls", "quick volume mixer output mic awake shot pick desktop tray".Split(' '));
+        Section("Music", "playing media waves".Split(' '));
         Section("AI", new[] { "ai" });
         var bars = new CheckBox { Content = "Show 5-hour and weekly usage bars on the Claude widget", IsChecked = S.AiBars, Margin = new Thickness(2, 0, 0, 4) };
         bars.Click += delegate { S.AiBars = bars.IsChecked == true; D.WidgetsChanged(); };

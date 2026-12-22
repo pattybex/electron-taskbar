@@ -7,11 +7,12 @@ A free replacement for the Windows 11 taskbar that moves like liquid.
 **[Website](https://pattybex.github.io/electron-taskbar/)** | **[Download Electron.exe](https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe)**
 
 - Slides away while you use an app. Rest the mouse on the very bottom of the screen for a second to bring it back; you choose how long.
-- Live previews that come out of the icon you point at as a drop, stay tied to the bar and flow back into the icon, also while the menu is open
+- Live previews that come out of the icon you point at as a drop of water, stay tied to the bar and splash back into it, also while the menu is open
 - Its own Start menu, search, calendar, weather, volume and app tray
 - A bar on every monitor, each hiding only for the apps on its own screen
-- Over 20 widgets you drag onto the bar: music, weather, timer, stopwatch, notes, world clock, internet speed, volume, Claude usage, your apps and more
-- Styles, accent colours, your own photo as the background, and a choice of animations, all of which can be turned off
+- Almost 30 widgets you drag onto the bar: music, sound waves, a volume mixer for each app, sound output, graphics card, ping, to-do list, colour picker, weather, timer, notes, internet speed, Claude usage, your apps and more
+- Styles, accent colours and your own photo as the background
+- A choice of animations: apps can open out of a water drop, a portal or like a genie, icons can wobble like jelly or light up like neon, and all of it can be turned off
 
 ## Install
 
@@ -34,6 +35,9 @@ It needs 64-bit Windows 11 and shows on every monitor.
 - Looks up the weather from [Open-Meteo](https://open-meteo.com) if you type in a city.
 - Asks GitHub a few times a day whether there is a new version, and tells you. It installs one only when you choose **Update now**, and checks the download against the checksum GitHub lists. Turn this off in the settings under **General**.
 - The Claude widget reads the usage records Claude keeps on your own PC.
+- The ping widget asks 1.1.1.1 (Cloudflare) every two seconds how long an answer takes, only while it is on your bar.
+- The sound waves widget listens to what your PC is playing, never to the microphone. Nothing is kept or sent.
+- The colour picker takes a picture of the screen when you click it, and forgets it once you have picked.
 
 ## Build it yourself
 
