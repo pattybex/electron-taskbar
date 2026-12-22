@@ -16,20 +16,20 @@ using System.Windows.Threading;
 // The window sits just behind the bar, so the drop really comes out from under it.
 public class Preview : Window
 {
-    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct THUMB { public uint flags; public Native.RECT dest, source; public byte opacity; public int visible, clientOnly; }
-    [StructLayout(LayoutKind.Sequential)] struct SIZE { public int W, H; }
-    [DllImport("dwmapi")] static extern int DwmRegisterThumbnail(IntPtr to, IntPtr from, out IntPtr id);
-    [DllImport("dwmapi")] static extern int DwmUnregisterThumbnail(IntPtr id);
-    [DllImport("dwmapi")] static extern int DwmQueryThumbnailSourceSize(IntPtr id, out SIZE s);
-    [DllImport("dwmapi")] static extern int DwmUpdateThumbnailProperties(IntPtr id, ref THUMB p);
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] public struct THUMB { public uint flags; public Native.RECT dest, source; public byte opacity; public int visible, clientOnly; }
+    [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int W, H; }
+    [DllImport("dwmapi")] public static extern int DwmRegisterThumbnail(IntPtr to, IntPtr from, out IntPtr id);
+    [DllImport("dwmapi")] public static extern int DwmUnregisterThumbnail(IntPtr id);
+    [DllImport("dwmapi")] public static extern int DwmQueryThumbnailSourceSize(IntPtr id, out SIZE s);
+    [DllImport("dwmapi")] public static extern int DwmUpdateThumbnailProperties(IntPtr id, ref THUMB p);
 
-    const double Tall = 136, Pad = 14;
-    class Live { public IntPtr Id; public FrameworkElement At; public Size Source; public Native.RECT Was, Before; public byte Seen, SeenBefore; }
+    const double Tall = 168, Pad = 14;
+    class Live { public IntPtr Id; public Win Of; public TextBlock Name; public FrameworkElement At; public Size Source; public Native.RECT Was, Before; public byte Seen, SeenBefore; }
     class Lift { public readonly Spring K = new Spring(1); public readonly ScaleTransform S = new ScaleTransform(); }
     readonly Dock D; readonly Settings S;
     readonly Canvas all = new Canvas(); readonly Surface water = new Surface();
     readonly StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
-    readonly ScaleTransform grow = new ScaleTransform();
+    readonly ScaleTransform grow = new ScaleTransform(); readonly TranslateTransform place = new TranslateTransform();
     readonly List<Live> live = new List<Live>(); readonly List<Lift> lifts = new List<Lift>();
     readonly DispatcherTimer open = new DispatcherTimer(), close = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) }; // long enough to cross from the icon to the picture
     // out: how far it is from the icon (0) to its place (1); wide and high: its size in the same way; x: middle of the window; span: width of the open panel
@@ -44,7 +44,7 @@ public class Preview : Window
         D = d; S = s; Title = "Electron preview"; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; Background = Brushes.Transparent;
         ShowInTaskbar = false; Topmost = true; ShowActivated = false; Content = all;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize = 12;
-        row.RenderTransform = grow; all.Children.Add(water); all.Children.Add(row);
+        row.RenderTransform = new TransformGroup { Children = { grow, place } }; all.Children.Add(water); all.Children.Add(row);
         open.Tick += delegate { open.Stop(); Ask(next); };
         close.Tick += delegate { Leave(); };
         MouseEnter += delegate { open.Stop(); close.Stop(); };
@@ -58,14 +58,14 @@ public class Preview : Window
         close.Stop(); next = a;
         bool up = IsVisible && !leaving;
         if (up && a == app) return;
-        open.Interval = TimeSpan.FromMilliseconds(up ? 70 : 260); open.Start();
+        open.Interval = TimeSpan.FromMilliseconds(up ? 40 : 130); open.Start();
     }
     public void Away() { open.Stop(); asked++; close.Stop(); if (IsVisible) close.Start(); }
     public void Leave()
     {
         open.Stop(); close.Stop(); asked++;
         if (!IsVisible || leaving) return;
-        leaving = true; Loop.Run(Step);
+        leaving = true; Native.Only(hwnd, 0, 0, 0, 0); Loop.Run(Step);
     }
     public async void Ask(AppItem a) // opens it; first a blurred picture of what will be behind it
     {
@@ -73,7 +73,7 @@ public class Preview : Window
         if (!IsVisible)
         {
             double k = PresentationSource.FromVisual(D).CompositionTarget.TransformToDevice.M11; var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-            double h = Tall + 130, y = S.Position == "Top" ? D.BarTop + D.BarHeight : D.BarTop - h; BitmapSource b = null;
+            double h = Tall + 150, y = S.Position == "Top" ? D.BarTop + D.BarHeight : D.BarTop - h; BitmapSource b = null;
             try { b = await Task.Run(() => Glass.Soft(scr.X, scr.Y + (int)(y * k), scr.Width, (int)(h * k))); } catch (Exception e) { App.Log(e); } // without it the plain tint is used
             if (me != asked) return; // the mouse has already gone
             Behind(b, new Rect(0, y, scr.Width / k, h));
@@ -83,11 +83,12 @@ public class Preview : Window
     Rect glass;
     void Behind(BitmapSource b, Rect where) { glass = where; behind = b == null ? null : new ImageBrush(b) { ViewportUnits = BrushMappingMode.Absolute, TileMode = TileMode.FlipXY, Transform = still }; }
 
-    static string Key(AppItem a) { return string.Join("|", a.Windows.Select(w => w.H + w.Title)); }
+    static string Key(AppItem a) { return string.Join("|", a.Windows.Select(w => w.H + (Native.IsIconic(w.H) ? "-" : "")).OrderBy(h => h)); }
     public void Check() // windows open, close and change their names while we are looking at them
     {
         if (!IsVisible || leaving) return;
         if (app.Windows.Count == 0 || app.Tile == null) Leave(); else if (Key(app) != shown) Open(app, D.CentreOf(app.Tile));
+        else foreach (var l in live) if (l.Name.Text != l.Of.Title) l.Name.Text = l.Of.Title; // a new title is no reason to build it all again
     }
 
     public void Open(AppItem a, double centre)
@@ -105,7 +106,7 @@ public class Preview : Window
         var c = GlassPanel.Tone(S); if (behind == null) c.A = 235; else c.A = Math.Max((byte)105, c.A); tint = Goo.Ice(new SolidColorBrush(c));
 
         Clear();
-        double sw = SystemParameters.PrimaryScreenWidth, most = Math.Max(70, Math.Min(244, (sw - 40) / a.Windows.Count - 16));
+        double sw = SystemParameters.PrimaryScreenWidth, most = Math.Max(70, Math.Min(300, (sw - 40) / a.Windows.Count - 16));
         foreach (var w in a.Windows) row.Children.Add(Card(a, w, most));
         row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double pw = row.DesiredSize.Width; panelH = row.DesiredSize.Height;
@@ -119,6 +120,7 @@ public class Preview : Window
         Height = panelH + Pad + reach; top = dir > 0 ? D.BarTop - room - panelH - Pad : D.BarTop + D.BarHeight / 2;
         Put();
         Show(); UpdateLayout();
+        Native.Only(hwnd, 0, 0, 0, 0);
         Native.SetWindowPos(hwnd, D.Handle == IntPtr.Zero ? (IntPtr)(-1) : D.Handle, 0, 0, 0, 0, 0x13); // right behind the bar
         Put(); foreach (var l in live) Lay(l, 1 | 4 | 8);
         Loop.Run(Step);
@@ -126,6 +128,7 @@ public class Preview : Window
     // The mouse only meets the panel itself; everywhere else this window is not there.
     IntPtr Hit(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
     {
+        if (m == 0x21) { handled = true; return (IntPtr)3; } // a press here leaves the focus where it is, so an open menu stays
         if (m != 0x84) return IntPtr.Zero;
         int v = l.ToInt32(); Native.RECT r; Native.GetWindowRect(h, out r);
         handled = leaving || !body.Contains(((short)v - r.L) / dpi, ((short)(v >> 16) - r.T) / dpi);
@@ -140,15 +143,19 @@ public class Preview : Window
         double wide = ok ? Math.Max(Math.Min(150, most), Math.Min(most, Tall * s.W / s.H)) : Math.Min(190, most);
         l.Source = ok ? new Size(s.W, s.H) : new Size();
 
-        var icon = a.Icon == null ? null : a.Icon.Source;
-        var head = new DockPanel { Margin = new Thickness(2, 0, 0, 6), Height = 24 };
-        var x = Button("\uE8BB", "Close " + w.Title, delegate { Native.PostMessage(w.H, 0x10, IntPtr.Zero, IntPtr.Zero); });
-        DockPanel.SetDock(x, System.Windows.Controls.Dock.Right); head.Children.Add(x);
-        head.Children.Add(new Image { Source = icon, Width = 16, Height = 16, Margin = new Thickness(0, 0, 7, 0) });
-        var name = Dock.Text(w.Title, 12, true, "TextBrush"); name.TextTrimming = TextTrimming.CharacterEllipsis; head.Children.Add(name);
+        var icon = a.Icon == null ? null : a.Icon.Source; IntPtr h = w.H; bool small = Native.IsIconic(h);
+        var head = new DockPanel { Margin = new Thickness(2, 0, 0, 7), Height = 34 };
+        Action<Button> right = delegate(Button x) { DockPanel.SetDock(x, System.Windows.Controls.Dock.Right); head.Children.Add(x); };
+        right(Button("\uE8BB", "Close " + w.Title, delegate { Native.PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }));
+        if (wide >= 190) right(small ? Button("\uE923", "Restore " + w.Title, delegate { Leave(); Dock.Focus(h); }) : Button("\uE921", "Minimise " + w.Title, delegate { Native.ShowWindowAsync(h, 6); }));
+        head.Children.Add(new Image { Source = icon, Width = 24, Height = 24, Margin = new Thickness(0, 0, 9, 0) });
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; head.Children.Add(words);
+        TextBlock app = Dock.Text(Dock.NameOf(a) + (small ? ", minimised" : ""), 12.5, true, "TextBrush"), name = Dock.Text(w.Title, 11, false, "SubBrush"); l.Of = w; l.Name = name;
+        foreach (var t in new[] { app, name }) { t.TextTrimming = TextTrimming.CharacterEllipsis; words.Children.Add(t); }
 
-        var pic = new Border { Width = wide, Height = Tall, CornerRadius = new CornerRadius(6) }; pic.SetResourceReference(Border.BackgroundProperty, "CardBrush");
-        if (!ok) pic.Child = new Image { Source = icon, Width = 48, Height = 48 };
+        var pic = new Border { Width = wide, Height = Tall, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2) }; pic.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+        if (h == D.LastActive && !small) pic.SetResourceReference(Border.BorderBrushProperty, "AccentBrush"); // the one in use
+        if (!ok) pic.Child = new Image { Source = icon, Width = 56, Height = 56 };
         l.At = pic;
         var sp = new StackPanel { Width = wide }; sp.Children.Add(head); sp.Children.Add(pic);
         var up = new Lift(); lifts.Add(up);
@@ -175,11 +182,11 @@ public class Preview : Window
     // Windows moves the pictures at once, our own drawing shows up two frames later: hold them back, or they stick out of the drop.
     void Lay(Live l, uint flags) // flags: 1 place, 4 opacity, 8 visible
     {
-        byte now = (byte)(255 * Goo.Smooth((Math.Min(wide.X, high.X) - .66) / .3));
+        byte now = (byte)(255 * Goo.Smooth((Math.Min(wide.X, high.X) - .4) / .45));
         var p = new THUMB { flags = flags, opacity = Math.Min(now, l.SeenBefore), visible = l.Source.Width > 0 ? 1 : 0 };
         if (l.Source.Width > 0)
         {
-            var at = l.At.TransformToAncestor(all).TransformBounds(new Rect(0, 0, l.At.ActualWidth, l.At.ActualHeight)); at.Scale(dpi, dpi);
+            var at = l.At.TransformToAncestor(all).TransformBounds(new Rect(3, 3, l.At.ActualWidth - 6, l.At.ActualHeight - 6)); at.Scale(dpi, dpi);
             var r = Fit(l.Source, at);
             var to = new Native.RECT { L = (int)Math.Round(r.Left), T = (int)Math.Round(r.Top), R = (int)Math.Round(r.Right), B = (int)Math.Round(r.Bottom) };
             p.dest = l.Before.R == 0 ? to : l.Before; l.Before = l.Was.R == 0 ? to : l.Was; l.Was = to;
@@ -218,8 +225,7 @@ public class Preview : Window
         water.Paint(delegate(DrawingContext dc) { if (behind != null) dc.DrawGeometry(behind, null, shape); dc.DrawGeometry(tint, rim, shape); });
 
         double open = Goo.Clamp(Math.Min(wide.X, high.X)); grow.ScaleX = W / Math.Max(1, span.To); grow.ScaleY = H / Math.Max(1, panelH);
-        Canvas.SetLeft(row, body.X); Canvas.SetTop(row, body.Y);
-        row.Opacity = Goo.Smooth((open - .45) / .45);
+        place.X = body.X; place.Y = body.Y; row.Opacity = Goo.Smooth((open - .3) / .5);
     }
     bool Step(double dt)
     {
@@ -229,12 +235,16 @@ public class Preview : Window
         else for (int i = 0, n = Loop.Steps(dt); i < n; i++)
         {
             double h = dt / n; // out: up first, then it spreads. Back: narrow first, then down.
-            busy = outward.Step(h, leaving ? 620 : 330, leaving ? 46 : 29) | high.Step(h, leaving ? 700 : 290, leaving ? 50 : 27) | wide.Step(h, leaving ? 900 : 230, leaving ? 58 : 25) | x.Step(h, 380, 38) | span.Step(h, 380, 38);
+            busy = outward.Step(h, leaving ? 700 : 560, leaving ? 50 : 42) | high.Step(h, leaving ? 800 : 480, leaving ? 54 : 40) | wide.Step(h, leaving ? 1000 : 420, leaving ? 62 : 38) | x.Step(h, 380, 38) | span.Step(h, 380, 38);
             foreach (var l in lifts) busy |= l.K.Step(h, 380, 26);
         }
         foreach (var l in lifts) l.S.ScaleX = l.S.ScaleY = l.K.X;
         if (leaving && outward.X < .06) { Hide(); Clear(); D.BlobOut(app, false); return false; }
-        Put(); UpdateLayout(); foreach (var l in live) Lay(l, 1 | 4);
-        settle = busy || leaving ? 0 : settle + 1; return settle < 4; // the pictures still have to catch up
+        bool moves = leaving || wide.X != 1 || high.X != 1; // the words are one picture while it opens, and sharp text again after
+        if (moves != (row.CacheMode != null)) row.CacheMode = moves ? Goo.Ice(new BitmapCache(dpi)) : null;
+        Put(); foreach (var l in live) Lay(l, 1 | 4);
+        settle = busy || leaving ? 0 : settle + 1; if (settle < 4) return true; // the pictures still have to catch up
+        // At rest only the panel itself exists. Passing the mouse on (Hit) only works towards our own windows, not to the app behind.
+        Native.Only(hwnd, (int)((body.X - 8) * dpi), (int)((body.Y - 8) * dpi), (int)((body.Right + 8) * dpi), (int)((body.Bottom + 8) * dpi)); return false;
     }
 }

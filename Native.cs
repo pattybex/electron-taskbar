@@ -40,12 +40,10 @@ public static class Native
     [DllImport("user32")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
-    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
     public static readonly UIntPtr Ours = (UIntPtr)0x4455534B; // marks keys we send, so our own hook ignores them
     [DllImport("user32")] public static extern bool LockWorkStation();
-    [DllImport("user32")] static extern bool AttachThreadInput(uint a, uint b, bool on);
-    [DllImport("kernel32")] static extern uint GetCurrentThreadId();
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
     [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int SHGetKnownFolderPath(ref Guid id, uint f, IntPtr t, out IntPtr p);
 
@@ -55,17 +53,24 @@ public static class Native
     [DllImport("user32")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint f);
     [DllImport("dwmapi")] public static extern int DwmFlush();
     [DllImport("dwmapi")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref RECT margins);
-    [DllImport("kernel32")] static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr min, IntPtr max);
     [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
 
     // Transparent, but still drawn by the graphics card. through: the mouse goes through it as well.
     public static void SeeThrough(IntPtr h, bool through)
     {
+        if (through) HwndSource.FromHwnd(h).AddHook(KeepLayered);
         SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x08080080 | (through ? 0x20 : 0)); // LAYERED | NOACTIVATE | TOOLWINDOW
         SetLayeredWindowAttributes(h, 0, 255, 2);
         var all = new RECT { L = -1, T = -1, R = -1, B = -1 }; int on = 1;
         DwmExtendFrameIntoClientArea(h, ref all);
         DwmSetWindowAttribute(h, 3, ref on, 4); // no fade-in of its own
+    }
+    public static void WholeFrame(IntPtr h) { var all = new RECT { L = -1, T = -1, R = -1, B = -1 }; DwmExtendFrameIntoClientArea(h, ref all); } // the title bar's material behind the whole window
+    // WPF takes LAYERED off again, and without it TRANSPARENT does nothing: the window then swallows every click on the screen.
+    static IntPtr KeepLayered(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
+    {
+        if (m == 0x7C && w.ToInt32() == -20) { Marshal.WriteInt32(l, 4, Marshal.ReadInt32(l, 4) | 0x80020); handled = true; } // WM_STYLECHANGING
+        return IntPtr.Zero;
     }
     [StructLayout(LayoutKind.Sequential)] struct ACCENT { public int state, flags; public uint colour; public int anim; }
     [StructLayout(LayoutKind.Sequential)] struct WCA { public int attr; public IntPtr data; public int size; }
@@ -85,21 +90,18 @@ public static class Native
         SetWindowCompositionAttribute(h, ref d);
         Marshal.FreeHGlobal(p);
     }
-    // Only this strip of the window exists, for drawing and for the mouse. An empty strip means all of it.
-    public static void Strip(IntPtr h, int top, int bottom) { SetWindowRgn(h, bottom <= top ? IntPtr.Zero : CreateRectRgn(0, top, 32000, bottom), true); }
+    // Only this part of the window exists, for drawing and for the mouse; clicks anywhere else reach the app behind. Empty: all of it.
+    public static void Only(IntPtr h, int left, int top, int right, int bottom) { SetWindowRgn(h, right <= left ? IntPtr.Zero : CreateRectRgn(left, top, right, bottom), true); }
 
-    public static void Trim() { GC.Collect(); SetProcessWorkingSetSize(GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1)); } // only for games: everything is slow the first time after this
+    [DllImport("kernel32")] static extern bool TerminateProcess(IntPtr p, uint code);
+    public const uint Broken = 0xE0454C45; // exit code that asks the helper process for a fresh start
+    public static void Die() { TerminateProcess(GetCurrentProcess(), Broken); }
 
     public static void ThemeChanged() { IntPtr r; SendMessageTimeout((IntPtr)0xFFFF, 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 200, out r); }
 
-    // A background app may not take focus unless it shares input with the window that has it.
-    public static void TakeFocus(IntPtr h)
-    {
-        uint pid, me = GetCurrentThreadId(), other = GetWindowThreadProcessId(GetForegroundWindow(), out pid);
-        bool joined = other != 0 && other != me && AttachThreadInput(me, other, true);
-        SetForegroundWindow(h);
-        if (joined) AttachThreadInput(me, other, false);
-    }
+    // Only the app that got the last input may take focus, so press an unassigned key first. Never AttachThreadInput: it shares
+    // the other app's mouse too, so a busy game would freeze ours and a hidden pointer would stay hidden over our menu.
+    public static void TakeFocus(IntPtr h) { Keys(0xE8); SetForegroundWindow(h); }
     // Start menu ids of plain programs are paths, sometimes with a known folder id in front.
     public static string AppPath(string id)
     {
@@ -116,6 +118,8 @@ public static class Native
     [DllImport("user32")] public static extern uint GetSysColor(int i);
     [DllImport("shell32")] public static extern IntPtr SHAppBarMessage(uint m, ref APPBARDATA d);
     [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+    [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT v, int s);
+    public static bool Frame(IntPtr h, out RECT r) { return DwmGetWindowAttribute(h, 9, out r, 16) == 0 || GetWindowRect(h, out r); } // the window as it is seen, without the invisible border around it
     [DllImport("dwmapi")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
     [DllImport("kernel32")] static extern IntPtr OpenProcess(uint a, bool i, uint pid);
     [DllImport("kernel32")] static extern bool CloseHandle(IntPtr h);
@@ -269,7 +273,8 @@ public static class Native
 // kept in a file, so a crash, a kill or a power cut can still be undone on the next run.
 public static class Taskbar
 {
-    public static string Marker = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "taskbar.orig");
+    public static string Marker = Path.Combine(Settings.Dir, "taskbar.orig");
+    public static volatile bool Away; // the Windows taskbar should be out of sight; the tray thread sees to it
 
     // Our tray (Tray.cs) owns a window with the same class name, so skip that one.
     public static IntPtr Real()
@@ -287,24 +292,30 @@ public static class Taskbar
     }
     static void SetState(int s) { var d = Data(); d.lParam = (IntPtr)s; Native.SHAppBarMessage(10, ref d); }
 
-    public static void Show(bool on)
+    public static void Show(bool on) // never waits for Explorer: when that hangs, we must not
     {
         IntPtr h = Real();
-        if (h != IntPtr.Zero && Native.IsWindowVisible(h) != on) Native.ShowWindow(h, on ? 8 : 0);
+        if (h != IntPtr.Zero && Native.IsWindowVisible(h) != on) Native.ShowWindowAsync(h, on ? 8 : 0);
         IntPtr s = IntPtr.Zero;
         while ((s = Native.FindWindowEx(IntPtr.Zero, s, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
-            if (Native.IsWindowVisible(s) != on) Native.ShowWindow(s, on ? 8 : 0);
+            if (Native.IsWindowVisible(s) != on) Native.ShowWindowAsync(s, on ? 8 : 0);
     }
     public static void Hide()
     {
-        if (!File.Exists(Marker)) { var d = Data(); File.WriteAllText(Marker, Native.SHAppBarMessage(4, ref d).ToInt64().ToString()); }
-        SetState(1); // auto-hide frees the space the hidden bar would still reserve
+        Away = true;
+        if (Real() == IntPtr.Zero) return; // Explorer is not up yet; it tells us when it is
+        using (App.Turn())
+        {
+            if (!File.Exists(Marker)) { var d = Data(); File.WriteAllText(Marker, Native.SHAppBarMessage(4, ref d).ToInt64().ToString()); }
+            SetState(1); // auto-hide frees the space the hidden bar would still reserve
+        }
         Show(false);
     }
-    public static void Peek() { SetState(0); Show(true); } // keeps the marker, so Hide() or Restore() can follow
+    public static void Peek() { Away = false; SetState(0); Show(true); } // keeps the marker, so Hide() or Restore() can follow
     public static void Restore()
     {
-        if (!File.Exists(Marker)) return;
+        Away = false;
+        if (!File.Exists(Marker) || Real() == IntPtr.Zero) return; // without Explorer there is nothing to restore: keep the note for later
         int s;
         int.TryParse(File.ReadAllText(Marker), out s);
         SetState(s);

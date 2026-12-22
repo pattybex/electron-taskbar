@@ -1,72 +1,160 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Electron settings" Width="820" Height="820" MinWidth="560" MinHeight="400" WindowStartupLocation="CenterScreen"
-        Background="#141416" Foreground="#F2F2F5" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True">
+        Title="Electron settings" Width="940" Height="720" MinWidth="700" MinHeight="420" WindowStartupLocation="CenterScreen"
+        Background="#17171A" Foreground="#F4F4F6" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True">
   <Window.Resources>
-    <Style x:Key="H" TargetType="TextBlock"><Setter Property="FontSize" Value="18"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,26,0,8"/></Style>
-    <Style x:Key="L" TargetType="TextBlock"><Setter Property="Foreground" Value="#A9A9B2"/><Setter Property="Margin" Value="0,8,0,2"/></Style>
+    <Style x:Key="Title" TargetType="TextBlock"><Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI"/><Setter Property="FontSize" Value="28"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="2,0,0,18"/></Style>
+    <Style x:Key="H" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="2,0,0,8"/></Style>
+    <Style x:Key="Sub" TargetType="TextBlock"><Setter Property="Foreground" Value="#A3A3AD"/><Setter Property="FontSize" Value="12.5"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,2,16,0"/></Style>
+    <Style x:Key="Num" TargetType="TextBlock"><Setter Property="DockPanel.Dock" Value="Right"/><Setter Property="Width" Value="46"/><Setter Property="TextAlignment" Value="Right"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="#A3A3AD"/></Style>
+    <Style x:Key="Name" TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <Style x:Key="Group" TargetType="Border"><Setter Property="Background" Value="#0DFFFFFF"/><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="18,4"/><Setter Property="Margin" Value="0,0,0,24"/></Style>
+    <Style x:Key="Line" TargetType="Border"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="#12FFFFFF"/></Style>
+    <Style x:Key="Row" TargetType="DockPanel"><Setter Property="MinHeight" Value="52"/></Style>
+    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}"><Setter Property="Margin" Value="0"/><Setter Property="MinHeight" Value="52"/></Style>
+    <Style TargetType="Slider" BasedOn="{StaticResource {x:Type Slider}}"><Setter Property="DockPanel.Dock" Value="Right"/><Setter Property="Width" Value="240"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <Style x:Key="Seg" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}"><Setter Property="DockPanel.Dock" Value="Right"/><Setter Property="Width" Value="246"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="SelectedValuePath" Value="Content"/></Style>
   </Window.Resources>
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" Background="#1B1B1E" Padding="24,14">
-      <DockPanel LastChildFill="False">
-        <Button x:Name="Quit" Style="{StaticResource Pill}" DockPanel.Dock="Left" Content="Quit and restore Windows taskbar"/>
-        <Button x:Name="Reset" Style="{StaticResource Pill}" DockPanel.Dock="Right" Content="Reset look"/>
-      </DockPanel>
-    </Border>
-    <ListBox x:Name="Pages" DockPanel.Dock="Top" SelectedIndex="0" Margin="21,14,21,4" MaxWidth="420" AutomationProperties.Name="Settings page">
-      <ListBoxItem>Look and behaviour</ListBoxItem><ListBoxItem>Widgets</ListBoxItem>
-    </ListBox>
-    <Grid>
-    <ContentControl x:Name="Pool" Focusable="False"/>
-    <ScrollViewer x:Name="Look" VerticalScrollBarVisibility="Auto">
-      <StackPanel x:Name="Root" Margin="24,0,24,24" MaxWidth="600">
-        <TextBlock Style="{StaticResource H}" Text="Style"/>
-        <ListBox x:Name="StyleList" SelectedValuePath="Content" SelectedValue="{Binding Style}">
-          <ListBoxItem>Glass</ListBoxItem><ListBoxItem>Midnight</ListBoxItem><ListBoxItem>Black</ListBoxItem><ListBoxItem>White</ListBoxItem>
-        </ListBox>
-        <TextBlock Style="{StaticResource L}" Text="Accent colour"/>
-        <ListBox x:Name="AccentList" SelectedValuePath="Tag" SelectedValue="{Binding Accent}"/>
-        <TextBlock Style="{StaticResource L}" Text="{Binding Opacity, StringFormat=Tint strength: {0:0}%}"/>
-        <Slider Minimum="0" Maximum="100" Value="{Binding Opacity}" AutomationProperties.Name="Tint strength"/>
-        <TextBlock Style="{StaticResource L}" Text="{Binding Blur, StringFormat=Glass blur: {0:0}}"/>
-        <Slider Minimum="0" Maximum="60" Value="{Binding Blur}" AutomationProperties.Name="Glass blur"/>
+    <DockPanel DockPanel.Dock="Left" Width="212" Margin="14,12,0,16">
+      <TextBlock x:Name="Saved" DockPanel.Dock="Bottom" Margin="14,0,0,0" FontSize="12.5" Foreground="#A3A3AD" TextWrapping="Wrap" Text="Changes save by themselves" AutomationProperties.LiveSetting="Polite"/>
+      <Grid>
+        <Border x:Name="Pill" Height="42" VerticalAlignment="Top" CornerRadius="11" Background="#1CFFFFFF"><Border Width="3" Height="18" CornerRadius="1.5" HorizontalAlignment="Left" Background="{DynamicResource AccentBrush}"/></Border>
+        <ListBox x:Name="Pages" Style="{StaticResource Nav}" AutomationProperties.Name="Settings page"/>
+      </Grid>
+    </DockPanel>
+    <Grid x:Name="Host">
+    <ContentControl x:Name="Pool" Focusable="False" Margin="6,0,0,0"/>
+    <ScrollViewer x:Name="Look" VerticalScrollBarVisibility="Auto" Focusable="False">
+      <StackPanel x:Name="Root" Margin="30,14,30,10" MaxWidth="660">
 
-        <TextBlock Style="{StaticResource H}" Text="Shape and position"/>
-        <ListBox SelectedValuePath="Content" SelectedValue="{Binding Layout}">
-          <ListBoxItem>Floating</ListBoxItem><ListBoxItem>Full width</ListBoxItem>
-        </ListBox>
-        <ListBox SelectedValuePath="Content" SelectedValue="{Binding Position}">
-          <ListBoxItem>Bottom</ListBoxItem><ListBoxItem>Top</ListBoxItem>
-        </ListBox>
-        <TextBlock Style="{StaticResource L}" Text="{Binding IconSize, StringFormat=Icon size: {0:0}}"/>
-        <Slider Minimum="18" Maximum="56" Value="{Binding IconSize}" AutomationProperties.Name="Icon size"/>
-        <TextBlock Style="{StaticResource L}" Text="{Binding Radius, StringFormat=Corner roundness: {0:0}}"/>
-        <Slider Minimum="0" Maximum="36" Value="{Binding Radius}" AutomationProperties.Name="Corner roundness"/>
-        <TextBlock Style="{StaticResource L}" Text="{Binding Gap, StringFormat=Gap from screen edge: {0:0}}"/>
-        <Slider Minimum="0" Maximum="24" Value="{Binding Gap}" AutomationProperties.Name="Gap from screen edge"/>
-        <CheckBox Content="Tiles behind icons" IsChecked="{Binding Tiles}"/>
-        <CheckBox Content="Search button" IsChecked="{Binding ShowSearch}"/>
-        <CheckBox Content="Liquid taskbar (the outline moves with your mouse)" IsChecked="{Binding Liquid}"/>
-        <TextBlock Style="{StaticResource H}" Text="Animations"/>
-        <TextBlock Style="{StaticResource L}" Text="When you point at an app"/>
-        <ListBox SelectedValuePath="Content" SelectedValue="{Binding HoverFx}" AutomationProperties.Name="Animation when you point at an app">
-          <ListBoxItem>Calm</ListBoxItem><ListBoxItem>Bouncy</ListBoxItem><ListBoxItem>Glow</ListBoxItem><ListBoxItem>Off</ListBoxItem>
-        </ListBox>
-        <TextBlock Style="{StaticResource L}" Text="When an app opens"/>
-        <ListBox SelectedValuePath="Content" SelectedValue="{Binding LaunchStyle}" AutomationProperties.Name="Animation when an app opens">
-          <ListBoxItem>Water drop</ListBoxItem><ListBoxItem>Zoom</ListBoxItem><ListBoxItem>Ripple</ListBoxItem><ListBoxItem>Off</ListBoxItem>
-        </ListBox>
-        <TextBlock Style="{StaticResource L}" Text="When a menu opens"/>
-        <ListBox SelectedValuePath="Content" SelectedValue="{Binding PanelFx}" AutomationProperties.Name="Animation when a menu opens">
-          <ListBoxItem>Rise</ListBoxItem><ListBoxItem>Fade</ListBoxItem><ListBoxItem>Spring</ListBoxItem><ListBoxItem>Side</ListBoxItem><ListBoxItem>Off</ListBoxItem>
-        </ListBox>
-        <TextBlock Style="{StaticResource L}" Text="Weather city (press Enter to apply)"/>
-        <TextBox x:Name="City" Text="{Binding City}" AutomationProperties.Name="Weather city"/>
+        <StackPanel x:Name="PageLook">
+          <TextBlock Style="{StaticResource Title}" Text="Look"/>
+          <ListBox x:Name="StyleList" Style="{StaticResource Choices}" SelectedValue="{Binding Style}" AutomationProperties.Name="Style"/>
+          <Border Style="{StaticResource Group}"><StackPanel>
+            <DockPanel Style="{StaticResource Row}">
+              <ListBox x:Name="AccentList" Style="{StaticResource Dots}" DockPanel.Dock="Right" SelectedValue="{Binding Accent}" AutomationProperties.Name="Accent colour"/>
+              <TextBlock Style="{StaticResource Name}" Text="Accent colour"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding Opacity, StringFormat={}{0:0}%}"/>
+              <Slider Minimum="0" Maximum="100" Value="{Binding Opacity}" AutomationProperties.Name="Tint strength"/>
+              <TextBlock Style="{StaticResource Name}" Text="Tint strength"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding Blur, StringFormat={}{0:0}}"/>
+              <Slider Minimum="0" Maximum="60" Value="{Binding Blur}" AutomationProperties.Name="Glass blur"/>
+              <TextBlock Style="{StaticResource Name}" Text="Glass blur"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <CheckBox Content="Tiles behind icons" IsChecked="{Binding Tiles}"/>
+          </StackPanel></Border>
+          <Button x:Name="Reset" Style="{StaticResource Pill}" HorizontalAlignment="Left" Content="Reset look and animations" Margin="0,0,0,24"/>
+        </StackPanel>
 
-        <TextBlock Style="{StaticResource H}" Text="Behaviour"/>
-        <CheckBox Content="Hide while you use an app (touch the edge of the screen to bring it back)" IsChecked="{Binding AutoHide}"/>
-        <CheckBox Content="Hide the Windows taskbar" IsChecked="{Binding ReplaceTaskbar}"/>
-        <CheckBox Content="Windows key opens the Electron menu" IsChecked="{Binding WinKey}"/>
-        <CheckBox x:Name="Autostart" Content="Start with Windows"/>
+        <StackPanel x:Name="PageTaskbar" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource Title}" Text="Taskbar"/>
+          <TextBlock Style="{StaticResource H}" Text="Shape and position"/>
+          <Border Style="{StaticResource Group}"><StackPanel>
+            <DockPanel Style="{StaticResource Row}">
+              <ListBox Style="{StaticResource Seg}" SelectedValue="{Binding Layout}" AutomationProperties.Name="Shape"><ListBoxItem>Floating</ListBoxItem><ListBoxItem>Full width</ListBoxItem></ListBox>
+              <TextBlock Style="{StaticResource Name}" Text="Shape"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <ListBox Style="{StaticResource Seg}" SelectedValue="{Binding Position}" AutomationProperties.Name="Edge of the screen"><ListBoxItem>Bottom</ListBoxItem><ListBoxItem>Top</ListBoxItem></ListBox>
+              <TextBlock Style="{StaticResource Name}" Text="Edge of the screen"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding IconSize, StringFormat={}{0:0}}"/>
+              <Slider Minimum="18" Maximum="56" Value="{Binding IconSize}" AutomationProperties.Name="Icon size"/>
+              <TextBlock Style="{StaticResource Name}" Text="Icon size"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding Radius, StringFormat={}{0:0}}"/>
+              <Slider Minimum="0" Maximum="36" Value="{Binding Radius}" AutomationProperties.Name="Corner roundness"/>
+              <TextBlock Style="{StaticResource Name}" Text="Corner roundness"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding Gap, StringFormat={}{0:0}}"/>
+              <Slider Minimum="0" Maximum="24" Value="{Binding Gap}" AutomationProperties.Name="Gap from the screen edge"/>
+              <TextBlock Style="{StaticResource Name}" Text="Gap from the screen edge"/>
+            </DockPanel>
+          </StackPanel></Border>
+          <TextBlock Style="{StaticResource H}" Text="Behaviour"/>
+          <Border Style="{StaticResource Group}"><StackPanel>
+            <CheckBox IsChecked="{Binding AutoHide}" AutomationProperties.Name="Hide while you use an app">
+              <StackPanel Margin="0,9"><TextBlock Text="Hide while you use an app"/><TextBlock Style="{StaticResource Sub}" Text="Rest the mouse on the edge of the screen to bring it back."/></StackPanel>
+            </CheckBox>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding EdgeWait, StringFormat={}{0:0.0} s}"/>
+              <Slider Minimum="0" Maximum="3" TickFrequency="0.1" IsSnapToTickEnabled="True" SmallChange="0.1" LargeChange="0.5" Value="{Binding EdgeWait}" AutomationProperties.Name="Seconds to rest the mouse on the edge"/>
+              <TextBlock Style="{StaticResource Name}" Text="Rest the mouse there for"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <CheckBox Content="Search button" IsChecked="{Binding ShowSearch}"/>
+            <Border Style="{StaticResource Line}"/>
+            <CheckBox Content="Windows key opens the Electron menu" IsChecked="{Binding WinKey}"/>
+            <Border Style="{StaticResource Line}"/>
+            <CheckBox Content="Hide the Windows taskbar" IsChecked="{Binding ReplaceTaskbar}"/>
+          </StackPanel></Border>
+        </StackPanel>
+
+        <StackPanel x:Name="PageAnimations" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource Title}" Text="Animations"/>
+          <TextBlock Style="{StaticResource H}" Text="When an app opens"/>
+          <ListBox x:Name="LaunchList" Style="{StaticResource Choices}" SelectedValue="{Binding LaunchStyle}" AutomationProperties.Name="Animation when an app opens"/>
+          <TextBlock Style="{StaticResource H}" Text="When a menu opens"/>
+          <ListBox x:Name="PanelList" Style="{StaticResource Choices}" SelectedValue="{Binding PanelFx}" AutomationProperties.Name="Animation when a menu opens"/>
+          <TextBlock Style="{StaticResource H}" Text="When you point at an app"/>
+          <ListBox x:Name="HoverList" Style="{StaticResource Choices}" SelectedValue="{Binding HoverFx}" AutomationProperties.Name="Animation when you point at an app"/>
+          <Border Style="{StaticResource Group}">
+            <CheckBox IsChecked="{Binding Liquid}" AutomationProperties.Name="Liquid taskbar">
+              <StackPanel Margin="0,9"><TextBlock Text="Liquid taskbar"/><TextBlock Style="{StaticResource Sub}" Text="The outline of the bar moves with your mouse."/></StackPanel>
+            </CheckBox>
+          </Border>
+        </StackPanel>
+
+        <StackPanel x:Name="PageGeneral" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource Title}" Text="General"/>
+          <TextBlock Style="{StaticResource H}" Text="Updates"/>
+          <Border Style="{StaticResource Group}"><StackPanel>
+            <CheckBox x:Name="AutoUpdate" IsChecked="{Binding AutoUpdate}" AutomationProperties.Name="Automatic updates">
+              <StackPanel Margin="0,9"><TextBlock Text="Automatic updates"/><TextBlock Style="{StaticResource Sub}" Text="Looks for a new version a few times a day and tells you when there is one. Nothing installs until you say so."/></StackPanel>
+            </CheckBox>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <Button x:Name="UpdateNow" Style="{StaticResource Pill}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,8" Content="Check now"/>
+              <TextBlock x:Name="UpdateText" Style="{StaticResource Name}" TextWrapping="Wrap" Margin="0,0,16,0" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+          </StackPanel></Border>
+          <TextBlock Style="{StaticResource H}" Text="Your PC"/>
+          <Border Style="{StaticResource Group}"><StackPanel>
+            <CheckBox x:Name="Autostart" Content="Start when I turn on my PC"/>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBox x:Name="City" DockPanel.Dock="Right" Width="240" VerticalAlignment="Center" Text="{Binding City}" AutomationProperties.Name="Weather city"/>
+              <StackPanel VerticalAlignment="Center"><TextBlock Text="Weather city"/><TextBlock Style="{StaticResource Sub}" Text="Press Enter to apply."/></StackPanel>
+            </DockPanel>
+          </StackPanel></Border>
+          <TextBlock Style="{StaticResource H}" Text="Go back to the Windows taskbar"/>
+          <Border Style="{StaticResource Group}"><StackPanel>
+            <DockPanel Style="{StaticResource Row}">
+              <Button x:Name="Quit" Style="{StaticResource Pill}" DockPanel.Dock="Right" VerticalAlignment="Center" Content="Quit"/>
+              <StackPanel VerticalAlignment="Center" Margin="0,9"><TextBlock Text="Quit Electron"/><TextBlock Style="{StaticResource Sub}" Text="For now. It stays installed, and you can open it again from your apps."/></StackPanel>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <Button x:Name="Uninstall" Style="{StaticResource Pill}" Background="#D9343B" Foreground="White" DockPanel.Dock="Right" VerticalAlignment="Center" Content="Uninstall"/>
+              <StackPanel VerticalAlignment="Center" Margin="0,9"><TextBlock Text="Uninstall Electron"/><TextBlock Style="{StaticResource Sub}" Text="Removes the app and everything it saved. Asks first."/></StackPanel>
+            </DockPanel>
+          </StackPanel></Border>
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
     </Grid>

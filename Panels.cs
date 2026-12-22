@@ -110,8 +110,10 @@ public class GlassPanel : Window
     protected readonly Settings S;
     protected readonly Dock D;
     protected readonly Grid Body = new Grid { Margin = new Thickness(18) };
-    protected bool Hold; // keep open while a drag or a file dialog has the focus
-    bool closing, gone; IntPtr hwnd; double dpi = 1, age; int x, y; Vector way; // way: where it comes from
+    public bool Hold; // keep open while a drag or a file dialog has the focus
+    public bool Keep; public Action Gone; // Keep: put away instead of closed, so it is there at once the next time. Gone: out of sight
+    public bool Leaving { get { return closing; } }
+    bool closing, gone, drawn; int turn; IntPtr hwnd; double dpi = 1, age; int x, y; Vector way; // way: where it comes from
     readonly Spring rest = new Spring(1) { To = 0 }; // 1 at the start, 0 in place
 
     public GlassPanel(Dock d, Settings s, string title, double w, double h)
@@ -125,14 +127,20 @@ public class GlassPanel : Window
         SourceInitialized += delegate
         {
             hwnd = new WindowInteropHelper(this).Handle;
-            HwndSource.FromHwnd(hwnd).CompositionTarget.BackgroundColor = Colors.Transparent;
+            var src = HwndSource.FromHwnd(hwnd); src.CompositionTarget.BackgroundColor = Colors.Transparent; src.AddHook(Behind);
             Native.Blur(hwnd, Tone(S));
         };
-        Closing += Sink; Closed += delegate { gone = true; };
+        Closing += Sink; Closed += delegate { gone = true; if (Gone != null) Gone(); }; ContentRendered += delegate { drawn = true; };
         Deactivated += delegate { if (!Hold && !closing) Close(); };
         KeyDown += delegate(object o, KeyEventArgs e) { if (e.Key == Key.Escape && !e.Handled) Close(); };
     }
 
+    // Windows puts a window that gets the focus in front of everything; this one goes right behind the bar instead.
+    IntPtr Behind(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
+    {
+        if (m == 0x46 && (System.Runtime.InteropServices.Marshal.ReadInt32(l, 32) & 4) == 0) System.Runtime.InteropServices.Marshal.WriteIntPtr(l, 8, D.Handle); // WM_WINDOWPOSCHANGING, with a new place in the order
+        return IntPtr.Zero;
+    }
     public static Color Tone(Settings s)
     {
         var c = ((SolidColorBrush)Application.Current.Resources["TintBrush"]).Color;
@@ -148,13 +156,21 @@ public class GlassPanel : Window
         bool move = S.PanelFx != "Off" && SystemParameters.ClientAreaAnimation;
         way = S.PanelFx == "Fade" ? new Vector() : S.PanelFx == "Side" ? new Vector(-110, 0) : new Vector(0, (top ? -1 : 1) * (S.PanelFx == "Spring" ? 90 : 60));
         if (!move) way = new Vector();
-        Left = left + way.X; Top = up + way.Y;
-        if (move) { Body.Opacity = 0; Body.CacheMode = Flat(); ContentRendered += delegate { Loop.Run(Rise); }; } // only once the content is there, so the first frames are not lost to building it
+        turn++; bool back = closing && IsVisible; closing = false; IsHitTestVisible = true; // back: it was still on its way out
+        if (!back) { rest.X = move ? 1 : 0; rest.V = age = 0; Left = left + way.X; Top = up + way.Y; Body.Opacity = move ? 0 : 1; }
+        if (move) { Body.CacheMode = Flat(); if (drawn) Loop.Run(Rise); else ContentRendered += delegate { Loop.Run(Rise); }; } // only once the content is there, so the first frames are not lost to building it
         Show();
         D.Front(); // the bar stays in front, the panel comes up from behind it
         Native.TakeFocus(hwnd);
         Activate();
     }
+    public void Prepare() // draws it once, far outside the screen
+    {
+        Keep = true; ShowActivated = false; WindowStartupLocation = WindowStartupLocation.Manual; Left = -20000; Top = 0;
+        ContentRendered += delegate { if (Left < -19000) Hide(); };
+        Show();
+    }
+    protected virtual void Stowed() { }
     // Moves the window itself: Windows does that without anything having to be drawn again.
     void At(double k) { if (way.X != 0 || way.Y != 0) Native.SetWindowPos(hwnd, IntPtr.Zero, x + (int)Math.Round(way.X * k * dpi), y + (int)Math.Round(way.Y * k * dpi), 0, 0, 0x15); }
     BitmapCache Flat() { return Goo.Ice(new BitmapCache(dpi)); } // one picture while it moves and fades, instead of drawing everything again for each frame
@@ -162,24 +178,30 @@ public class GlassPanel : Window
     {
         if (closing) return false;
         bool busy = false;
-        for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = S.PanelFx == "Spring" ? rest.Step(dt / n, 260, 20) : rest.Step(dt / n, 420, 40);
-        age += dt; Body.Opacity = Goo.Clamp(age / .13); At(rest.X);
-        if (busy || age < .13) return true;
+        for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = S.PanelFx == "Spring" ? rest.Step(dt / n, 260, 20) : rest.Step(dt / n, 700, 51);
+        age += dt; Body.Opacity = Math.Max(Body.Opacity, Goo.Clamp(age / .09)); At(rest.X);
+        if (busy || age < .09) return true;
         Body.CacheMode = null; return false;
     }
     void Sink(object o, System.ComponentModel.CancelEventArgs e) // back behind the bar, then really close
     {
         bool animate = !closing && IsVisible && S.PanelFx != "Off" && SystemParameters.ClientAreaAnimation;
         closing = true;
-        if (!animate) return;
-        e.Cancel = true; IsHitTestVisible = false; Body.CacheMode = Flat(); double from = rest.X, t = 0;
+        if (Keep) e.Cancel = true;
+        if (!animate) { if (Keep) Stow(); return; }
+        int me = ++turn; e.Cancel = true; IsHitTestVisible = false; Body.CacheMode = Flat(); double from = rest.X, t = 0;
         Loop.Run(delegate(double dt)
         {
-            if (gone) return false;
+            if (gone || me != turn) return false;
             t += dt / .09; Body.Opacity = Math.Min(Body.Opacity, 1 - Goo.Clamp(t)); At(from + .5 * Goo.Clamp(t) * Goo.Clamp(t));
             if (t >= 1) Close();
             return t < 1;
         });
+    }
+    void Stow()
+    {
+        Hide(); Body.CacheMode = null; if (Gone != null) Gone();
+        Dispatcher.BeginInvoke((Action)delegate { if (!IsVisible && Keep) Stowed(); }, DispatcherPriority.ApplicationIdle);
     }
     protected DispatcherTimer Every(double seconds, Action a)
     {
@@ -267,14 +289,19 @@ public class StartMenu : GlassPanel
         if (compact) scroll.Margin = new Thickness(0, 12, 0, 0); else Row(Body, Footer(), 3, Auto);
         search.TextChanged += delegate { Draw(); };
         PreviewKeyDown += Keys;
-        Loaded += delegate { search.Focus(); };
+        Activated += delegate { if (!renaming) search.Focus(); };
+        IsVisibleChanged += delegate { if (IsVisible && Left > -19000) Apps.RefreshIfOld(); };
         Action refresh = delegate { Dispatcher.BeginInvoke((Action)delegate { D.EnsureGroups(); if (!renaming) Draw(); }); };
         Apps.Loaded += refresh;
         Closed += delegate { Apps.Loaded -= refresh; };
-        Apps.RefreshIfOld();
         Draw();
     }
     bool renaming;
+    protected override void Stowed() // the next time it starts from the beginning
+    {
+        bool other = tab != "My groups"; tab = "My groups"; scroll.ScrollToTop();
+        if (search.Text != "") search.Text = ""; else if (other) Draw();
+    }
 
     void Keys(object o, KeyEventArgs e)
     {

@@ -144,7 +144,7 @@ public class Weather
 
 public partial class Dock
 {
-    public class Widget { public FrameworkElement View; public Action Update; }
+    public class Widget { public FrameworkElement View; public Action Update, Second; } // Second: for the ones that count, every second
     readonly List<Widget> live = new List<Widget>(); readonly Dictionary<string, Widget> made = new Dictionary<string, Widget>(); // made: also the ones taken off, to be put back as they were
     readonly Dictionary<string, Button> anchors = new Dictionary<string, Button>(); // which button a panel opens above
     public Weather Forecast; public string WeatherNote = ""; public event Action WeatherChanged;
@@ -157,6 +157,8 @@ public partial class Dock
         {
             case "system": return "CPU and memory"; case "weather": return "Weather"; case "clock": return "Date and clock"; case "event": return "Next event";
             case "quick": return "Wi-Fi and volume"; case "tray": return "App tray"; case "playing": return "Now playing"; case "media": return "Player buttons"; case "game": return "Last played game"; case "ai": return "Claude usage";
+            case "zone": return "World clock"; case "timer": return "Timer"; case "stopwatch": return "Stopwatch"; case "note": return "Note"; case "graph": return "CPU graph"; case "net": return "Internet speed"; case "disk": return "Drive space"; case "battery": return "Battery";
+            case "volume": return "Volume"; case "mic": return "Microphone"; case "awake": return "Keep awake"; case "bin": return "Recycle Bin"; case "shot": return "Screenshot"; case "desktop": return "Show desktop";
         }
         return id;
     }
@@ -312,7 +314,7 @@ public partial class Dock
             var g = Apps.LastGame; var im = Picture(g); var name = Text(g.Name, f * 1.15, true, "TextBrush"); name.MaxWidth = 130; name.TextTrimming = TextTrimming.CharacterEllipsis;
             w.View = Tile(Pair(im, name, Text("Play again", f, false, "SubBrush")), g.Name, delegate { if (S.LaunchFx) Fx.Launch(im, S.LaunchStyle); Apps.Launch(g.Id, g.Name); });
         }
-        else w.View = new Grid { Width = 0 }; // the app or game is no longer installed
+        else if (!Extra(w, id, preview, h, f)) w.View = new Grid { Width = 0 }; // the app or game is no longer installed
         w.Update();
         return w;
     }
@@ -370,6 +372,7 @@ public partial class Dock
         pIdle = i; pTotal = k + u;
         var m = new Native.MEMSTATUS(); m.len = System.Runtime.InteropServices.Marshal.SizeOf(m);
         Native.GlobalMemoryStatusEx(ref m); Ram = m.load;
+        Array.Copy(history, 1, history, 0, history.Length - 1); history[history.Length - 1] = Cpu;
         foreach (var w in live) w.Update();
     }
     public void PlayPause()

@@ -41,7 +41,7 @@ public class Carry : Window
         owner.MouseMove += Moved; owner.PreviewMouseLeftButtonUp += Up; owner.LostMouseCapture += Lost;
         Loop.Run(Step); Moved(null, null);
     }
-    void Moved(object o, MouseEventArgs e) { var p = Mouse; x.To = p.X; y.To = p.Y; D.CarryOver(id, w, p); }
+    void Moved(object o, MouseEventArgs e) { var p = Mouse; x.To = p.X; y.To = p.Y; D.CarryOver(id, w, p); Loop.Run(Step); } // the loop stops when the mouse has rested a while
     void Up(object o, MouseButtonEventArgs e) { e.Handled = true; End(true); }
     void Lost(object o, MouseEventArgs e) { if (e.OriginalSource == owner) End(false); } // taken away by something else: leave the bar as it was
     void End(bool drop)
@@ -79,7 +79,7 @@ public partial class Dock
     }
     void Glide(Action change)
     {
-        if (!IsVisible || Tucked || !SystemParameters.ClientAreaAnimation || apps.Children.Count == 0) { change(); return; }
+        if (!IsVisible || Tucked || !SystemParameters.ClientAreaAnimation || apps.Children.Count == 0) { change(); Room(bar.IsMouseOver || slide.X != slide.To); return; }
         var was = OnBar().ToDictionary(e => e, e => Rest(e).X + (moves.ContainsKey(e) ? moves[e].X.X : 0));
         change(); UpdateLayout();
         foreach (var e in OnBar())
@@ -185,7 +185,8 @@ public class WidgetPage : Grid
     {
         D = d; S = s; Background = Brushes.Transparent; chipFill = Dock.B(S.Style == "White" ? "#E6FFFFFF" : "#99101014");
         Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
-        list.Children.Add(new TextBlock { Text = "Drag a widget onto your taskbar, or click it to add or remove it. While this page is open you can also drag the ones on your taskbar to move them, or pull them off to remove them.", TextWrapping = TextWrapping.Wrap, Foreground = Dock.B("#A9A9B2"), Margin = new Thickness(2, 10, 0, 4) });
+        list.Children.Add(new TextBlock { Text = "Widgets", FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontSize = 28, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 14, 0, 0) });
+        list.Children.Add(new TextBlock { Text = "Click a widget to add or remove it, or drag it onto your taskbar. Drag the ones on your taskbar to move them or pull them off.", TextWrapping = TextWrapping.Wrap, Foreground = Dock.B("#A9A9B2"), Margin = new Thickness(2, 10, 0, 4) });
         Fill();
         PreviewMouseMove += delegate(object o, MouseEventArgs e)
         {
@@ -199,8 +200,10 @@ public class WidgetPage : Grid
     }
     void Fill()
     {
-        Section("Electron", "system weather clock event quick tray".Split(' '));
-        Section("Music players, such as Spotify", "playing media".Split(' '));
+        Section("Time and plans", "clock weather event zone timer stopwatch note".Split(' '));
+        Section("Your PC", ("system graph net disk" + (Dock.HasBattery ? " battery" : "") + " bin").Split(' '));
+        Section("Controls", "quick volume mic awake shot desktop tray".Split(' '));
+        Section("Music", "playing media".Split(' '));
         Section("AI", new[] { "ai" });
         var bars = new CheckBox { Content = "Show 5-hour and weekly usage bars on the Claude widget", IsChecked = S.AiBars, Margin = new Thickness(2, 0, 0, 4) };
         bars.Click += delegate { S.AiBars = bars.IsChecked == true; D.WidgetsChanged(); };

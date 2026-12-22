@@ -102,7 +102,8 @@ public class Fx : Window
     readonly HashSet<IntPtr> before; readonly IntPtr fgBefore;
     readonly Native.WinEvent heard; readonly IntPtr hook1, hook2; // the delegate must stay referenced while hooked
     const double Size = 64, GiveUp = 5;
-    readonly string kind; readonly Point start; // kind: Water drop, Zoom or Ripple
+    readonly string kind; readonly Point start; // kind: Water drop, Zoom, Ripple or Grow
+    IntPtr me, thumb; Preview.SIZE full; // Grow: a live picture of the new window, drawn by Windows itself
     double t, dir = -Math.PI / 2, spawn, fade; bool look = true, gone; IntPtr win; Rect target;
 
     public static Color Colour(BitmapSource s) // the icon's most colourful average
@@ -137,7 +138,7 @@ public class Fx : Window
         if (current != null) current.Close();
         var f = current = new Fx(source, p, size, dpi, shot, style);
         f.Show();
-        Loop.Run(f.Step);
+        Loop.Run(delegate(double dt) { try { return f.Step(dt); } catch { f.Close(); throw; } }); // must never stay behind on the screen
     }
 
     Fx(ImageSource s, Point from, double size, double scale, BitmapSource shot, string style)
@@ -152,7 +153,7 @@ public class Fx : Window
         x = new Spring(start.X) { To = Width / 2 + (start.X - Width / 2) * .12 }; y = new Spring(start.Y) { To = Height * .46 };
         a = new Spring(size * .55) { To = Size }; b = new Spring(size * .55) { To = Size };
         if (kind == "Water drop") wob.V = .9;
-        else { x.To = start.X; y.To = start.Y + (kind == "Zoom" ? (start.Y > Height / 2 ? -70 : 70) : 0); a.To = b.To = kind == "Zoom" ? 34 : size * .8; }
+        else { x.To = start.X; y.To = start.Y + (kind == "Ripple" ? 0 : start.Y > Height / 2 ? -70 : 70); a.To = b.To = kind == "Ripple" ? size * .8 : 34; }
         rest = a.To;
         var c = Colour(s as BitmapSource);
         var full = new Rect(0, 0, Width, Height);
@@ -166,7 +167,7 @@ public class Fx : Window
         Content = view;
         SourceInitialized += delegate
         {
-            var h = new WindowInteropHelper(this).Handle;
+            var h = me = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(h).CompositionTarget.BackgroundColor = Colors.Transparent;
             Native.SeeThrough(h, true);
         };
@@ -175,7 +176,7 @@ public class Fx : Window
         hook2 = Native.SetWinEventHook(3, 3, IntPtr.Zero, heard, 0, 0, 2); // another window came to the front
         Closed += delegate
         {
-            gone = true; Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
+            gone = true; if (thumb != IntPtr.Zero) Preview.DwmUnregisterThumbnail(thumb); Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
             behind.ImageSource = lens.ImageSource = null; Content = null;
             if (current == this) current = null;
         };
@@ -189,6 +190,7 @@ public class Fx : Window
         for (int i = 0; i < 3; i++) f.Step(.016);
         f.win = Native.FindWindow("Progman", null); f.t = 1; f.Step(.016);
         f.Close();
+        f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Grow"); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.Step(.016); f.Close();
     }
     double rest; // size of the drop while it waits
     void Blow(double cx, double cy, double w, double h, int n, double speed)
@@ -207,9 +209,9 @@ public class Fx : Window
         t += dt;
         if (win == IntPtr.Zero && look) { look = false; Look(); }
         Native.RECT r;
-        if (win != IntPtr.Zero && Native.GetWindowRect(win, out r) && r.R - r.L > 60 && !Native.IsIconic(win)) target = new Rect(r.L / dpi, r.T / dpi, (r.R - r.L) / dpi, (r.B - r.T) / dpi); // follows a window that is still settling
+        if (win != IntPtr.Zero && (kind == "Grow" ? Native.Frame(win, out r) : Native.GetWindowRect(win, out r)) && r.R - r.L > 60 && !Native.IsIconic(win)) target = new Rect(r.L / dpi, r.T / dpi, (r.R - r.L) / dpi, (r.B - r.T) / dpi); // follows a window that is still settling
 
-        bool drop = kind == "Water drop", open = win != IntPtr.Zero && t > (drop ? .24 : .1), give = win == IntPtr.Zero && t > GiveUp;
+        bool drop = kind == "Water drop", grow = kind == "Grow", open = win != IntPtr.Zero && t > (drop ? .24 : .1), give = win == IntPtr.Zero && t > GiveUp;
         if (open)
         {
             if (a.To == rest) { if (drop) wob.V += 1.1; Blow(x.X, y.X, a.X, b.X, 12, 220); }
@@ -217,13 +219,14 @@ public class Fx : Window
             else
             {
                 x.To = target.X + target.Width / 2; y.To = target.Y + target.Height / 2;
-                a.To = target.Width / 2 * 1.14; b.To = target.Height / 2 * 1.14;
+                a.To = target.Width / 2 * (grow ? 1 : 1.14); b.To = target.Height / 2 * (grow ? 1 : 1.14);
             }
         }
         else if (give && a.To != 0) { a.To = b.To = 0; Blow(x.X, y.X, a.X * .7, b.X * .7, 22, 200); }
         int n = Loop.Steps(dt); double h = dt / n;
         for (int i = 0; i < n; i++)
         {
+            if (grow && open) { x.Step(h, 230, 30.5); y.Step(h, 230, 30.5); a.Step(h, 230, 30.5); b.Step(h, 230, 30.5); continue; } // all alike and without a bounce: one even movement
             x.Step(h, open ? 120 : 75, open ? 22 : 16); y.Step(h, open ? 120 : 75, open ? 22 : 16);
             a.Step(h, open ? 115 : 130, open ? 21 : 20); b.Step(h, open ? drop ? 88 : 115 : 130, open ? drop ? 18.5 : 21 : 20); // a drop is wide first, as poured water is
             stretch.Step(h, 220, 24); wob.Step(h, 150, 8); tail.Step(h, 80, 16);
@@ -232,8 +235,9 @@ public class Fx : Window
         if (speed > 60) dir = Math.Atan2(y.V, x.V);
         stretch.To = open || !drop ? 0 : Math.Min(.16, speed * .00013); tail.To = open || !drop ? 0 : Math.Min(.6, speed * .00045);
         if (!open && !give && (spawn -= dt) < 0) { spawn = speed > 300 ? .022 : .16; Blow(x.X - Math.Cos(dir) * a.X, y.X - Math.Sin(dir) * a.X, 16, 16, 1, 40); }
-        if (open && Math.Min(g, g2) > .92) fade += dt / .12;
-        if (fade >= 1 || (give && a.X < 2 && bubbles.Count == 0)) { Close(); return false; }
+        if (grow && open) { Live(g); if (Math.Min(g, g2) > .9985) fade = 1; } // it now lies exactly on the real window
+        else if (open && Math.Min(g, g2) > .92) fade += dt / .12;
+        if (fade >= 1 || t > GiveUp + 3 || (give && a.X < 2 && bubbles.Count == 0)) { Close(); return false; }
 
         foreach (var q in bubbles.ToArray())
         {
@@ -244,8 +248,26 @@ public class Fx : Window
         return true;
     }
 
+    void Live(double g)
+    {
+        if (thumb == IntPtr.Zero && (Preview.DwmRegisterThumbnail(me, win, out thumb) != 0 || Preview.DwmQueryThumbnailSourceSize(thumb, out full) != 0)) return;
+        var p = new Preview.THUMB { flags = 1 | 4 | 8, visible = 1, opacity = (byte)(255 * Goo.Smooth(g * 5)) };
+        double w = a.X, h = Math.Min(b.X, a.X * full.H / Math.Max(1, full.W)); if (g > .9) h = b.X; // keeps its shape on the way
+        p.dest = new Native.RECT { L = (int)Math.Round((x.X - w) * dpi), T = (int)Math.Round((y.X - h) * dpi), R = (int)Math.Round((x.X + w) * dpi), B = (int)Math.Round((y.X + h) * dpi) };
+        Preview.DwmUpdateThumbnailProperties(thumb, ref p);
+    }
+    void DrawGrow(DrawingContext dc, double g)
+    {
+        if (win != IntPtr.Zero) { var hide = target; hide.Inflate(14, 14); hide.Intersect(work); if (!hide.IsEmpty) dc.DrawRectangle(behind, null, hide.Width > 0 ? hide : target); }
+        double k = 1 - Goo.Smooth(g * 6), s = Math.Min(a.X, 60); if (k < .01) return;
+        var at = new Rect(x.X - s, y.X - s + (win == IntPtr.Zero ? Math.Sin(t * 4) * 3 : 0), 2 * s, 2 * s); double i = s * .42;
+        dc.PushOpacity(k * Goo.Clamp(t / .08)); dc.DrawRoundedRectangle(lens, null, at, s * .45, s * .45); dc.DrawRoundedRectangle(body, rim, at, s * .45, s * .45);
+        at.Inflate(-i, -i); dc.DrawImage(icon, at); dc.Pop();
+    }
+
     void Draw(DrawingContext dc, double g, double g2)
     {
+        if (kind == "Grow") { DrawGrow(dc, g); return; }
         double m = Math.Min(g, g2), calm = kind == "Water drop" ? 1 - .72 * m : 0, square = kind == "Zoom" ? 4.5 + 8.5 * m : kind == "Ripple" ? 2 : 2 + 11 * m * m, s2 = stretch.X, s3 = wob.X * .16, tl = tail.X;
         var c = new Point(x.X, y.X);
         var drop = Goo.Blob(c, a.X, b.X, square, delegate(double k)

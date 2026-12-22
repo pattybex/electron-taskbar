@@ -40,6 +40,36 @@ public static class Loop
     public static int Steps(double dt) { return Math.Max(1, (int)Math.Ceiling(dt / .004)); } // small steps keep springs stable at any frame rate
 }
 
+// Every list glides after the mouse wheel instead of jumping a few lines at a time.
+public static class Wheel
+{
+    static ScrollViewer on; static double put; static readonly Spring y = new Spring(0);
+    public static void Smooth() { EventManager.RegisterClassHandler(typeof(ScrollViewer), UIElement.MouseWheelEvent, new MouseWheelEventHandler(Turn)); }
+    static void Turn(object o, MouseWheelEventArgs e)
+    {
+        var v = (ScrollViewer)o; if (e.Handled || v.ScrollableHeight <= 0 || !SystemParameters.ClientAreaAnimation) return;
+        e.Handled = true;
+        if (on != v) { Stop(); on = v; y.X = y.To = put = v.VerticalOffset; y.V = 0; }
+        if (v.Background == null) v.Background = Brushes.Transparent; // still feels the wheel while its content does not
+        int lines = SystemParameters.WheelScrollLines; if (lines < 0) lines = 9; // a page at a time
+        y.To = Math.Max(0, Math.Min(v.ScrollableHeight, y.To - e.Delta / 120.0 * lines * 36));
+        Loop.Run(Step);
+    }
+    static void Touch(bool yes) { var c = on.Content as UIElement; if (c != null) c.IsHitTestVisible = yes; }
+    static void Stop() { if (on != null) Touch(true); on = null; }
+    static bool Step(double dt)
+    {
+        if (on == null) return false;
+        if (Math.Abs(on.VerticalOffset - put) > 1.5 || !on.IsVisible) { Stop(); return false; } // moved by something else, such as the scroll bar
+        bool busy = false; y.To = Math.Min(y.To, on.ScrollableHeight);
+        for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = y.Step(dt / n, 240, 31);
+        Touch(Math.Abs(y.V) < 260); // what rushes past under the mouse should not light up
+        on.ScrollToVerticalOffset(put = Math.Max(0, Math.Min(on.ScrollableHeight, y.X)));
+        if (busy && Math.Abs(y.To - y.X) > .3) return true;
+        on.ScrollToVerticalOffset(y.To); Stop(); return false;
+    }
+}
+
 // Draws straight into one visual, so a new frame costs no layout pass.
 public class Surface : FrameworkElement
 {
@@ -110,6 +140,7 @@ public static class Goo
 public class LiquidBar : Surface
 {
     public Brush Fill, Tint, Edge; public double Radius; public bool Down, Loose;
+    public double Wide { get { return wide.X; } }
     readonly Spring wide = new Spring(0); // follows the real width, so the bar stretches when something is added
     Ripple w; Point[] at; Vector[] side; double[] reach;
     static readonly Pen inner = Goo.Ice(new Pen(Goo.Ice(new SolidColorBrush(Color.FromArgb(22, 255, 255, 255))), 5));

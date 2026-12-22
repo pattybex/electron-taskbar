@@ -22,6 +22,7 @@ public static class WinKey
     [StructLayout(LayoutKind.Sequential)] struct KBD { public int vk, scan, flags, time; public UIntPtr extra; }
     delegate IntPtr Proc(int n, IntPtr w, ref KBD k);
     [DllImport("user32")] static extern IntPtr SetWindowsHookEx(int id, Proc p, IntPtr mod, uint tid);
+    [DllImport("user32")] static extern bool UnhookWindowsHookEx(IntPtr h);
     [DllImport("user32")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, ref KBD k);
     [DllImport("user32")] static extern short GetAsyncKeyState(int vk);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string s);
@@ -37,7 +38,11 @@ public static class WinKey
         on = action; keep = Hook;
         var t = new Thread(delegate()
         {
-            SetWindowsHookEx(13, keep, GetModuleHandle(null), 0);
+            IntPtr hook = SetWindowsHookEx(13, keep, GetModuleHandle(null), 0);
+            // Windows drops the hook without a word if it ever answers late, and the key would open the old menu from then on. So put it back regularly.
+            var again = new System.Windows.Forms.Timer { Interval = 15000 };
+            again.Tick += delegate { UnhookWindowsHookEx(hook); hook = SetWindowsHookEx(13, keep, GetModuleHandle(null), 0); };
+            again.Start();
             System.Windows.Forms.Application.Run();
         }) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
         t.Start();

@@ -8,7 +8,8 @@ $md = 'C:\Windows\System32\WinMetadata'
   /r:$md\Windows.Devices.winmd /r:$md\Windows.Media.winmd /r:$md\Windows.Foundation.winmd /r:$md\Windows.Storage.winmd `
   /r:"$fw\System.Runtime.dll" /r:"$fw\System.Runtime.WindowsRuntime.dll" `
   /r:"$fw\System.Runtime.InteropServices.WindowsRuntime.dll" /r:"$fw\System.Threading.Tasks.dll" `
-  /resource:Styles.xaml,Styles.xaml /resource:Settings.xaml,Settings.xaml Electron.cs Native.cs Panels.cs Sys.cs Fx.cs Liquid.cs Widgets.cs Tray.cs Ai.cs Preview.cs Carry.cs
+  /resource:Styles.xaml,Styles.xaml /resource:Settings.xaml,Settings.xaml /resource:Welcome.xaml,Welcome.xaml /resource:Uninstall.xaml,Uninstall.xaml Electron.cs Native.cs Panels.cs Sys.cs Fx.cs Liquid.cs Widgets.cs Tray.cs Ai.cs Preview.cs Carry.cs Extra.cs Update.cs Demo.cs Setup.cs
 if ($LASTEXITCODE) { exit 1 }
+$env:ELECTRON_DATA = "$env:TEMP\electron-selftest" # not the real settings
 $p = Start-Process .\Electron.exe '--selftest' -Wait -PassThru
 "self-test exit code: $($p.ExitCode) (0 = pass)"

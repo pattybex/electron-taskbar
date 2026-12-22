@@ -1,32 +1,43 @@
+<img src="docs/icon.png" width="96" alt="">
+
 # Electron taskbar
 
 A free replacement for the Windows 11 taskbar that moves like liquid.
 
-**[Website](https://pattybex.github.io/electron-taskbar/)** | **[Download Electron.exe](https://github.com/pattybex/electron-taskbar/releases/latest)**
+**[Website](https://pattybex.github.io/electron-taskbar/)** | **[Download Electron.exe](https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe)**
 
-- Slides away while you use an app. Touch the very bottom of the screen to bring it back.
-- Live previews that pour out of the icon you point at
+- Slides away while you use an app. Rest the mouse on the very bottom of the screen for a second to bring it back; you choose how long.
+- Live previews that pour out of the icon you point at, also while the menu is open
 - Its own Start menu, search, calendar, weather, volume and app tray
-- Widgets you drag onto the bar: music, weather, system, Claude usage and your apps
+- Over 20 widgets you drag onto the bar: music, weather, timer, stopwatch, notes, world clock, internet speed, volume, Claude usage, your apps and more
 - Styles, accent colours and a choice of animations, all of which can be turned off
 
 ## Install
 
-1. Put `Electron.exe` in a folder of its own. It keeps its settings beside itself.
-2. Open it. It is not signed, so Windows may warn you. If you are happy to run it, choose **More info**, then **Run anyway**.
-3. To go back, right-click the bar and choose **Quit and restore Windows taskbar**.
+1. **[Download Electron.exe](https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe)**. It is the only file you need.
+2. Open it. It is not signed, so Windows may show a blue warning. If you are happy to run it, choose **More info**, then **Run anyway**.
+3. Pick a style and press **Install**. That is all: Electron puts itself in place and becomes your taskbar. Nothing on your PC changes before that.
+
+## Uninstall
+
+Right-click the bar, open **Electron settings**, and choose **Uninstall** under **General**. You can also find it in Windows under **Settings > Apps > Installed apps**. It deletes the app, its settings and the Electron.exe you downloaded, and brings your normal Windows taskbar back.
 
 It needs 64-bit Windows 11 and shows on your main screen only.
 
 ## What it does on your PC
 
-- Hides the Windows taskbar while it runs, and puts it back when it quits or crashes.
+- Installs for your account only, in `%LOCALAPPDATA%\Programs\Electron taskbar`, without needing administrator rights. Your settings are in `%LOCALAPPDATA%\Electron taskbar`.
+- Hides the Windows taskbar while it runs, and puts it back when it quits. If it crashes, it starts itself again.
 - Listens for the Windows key so it can open its own menu. You can turn that off in the settings.
+- Starts when you turn on your PC, if you leave that on in the setup. It uses a task called "Electron taskbar" in Task Scheduler, because Windows makes ordinary startup apps wait. You can turn that off in the settings under **General**.
 - Looks up the weather from [Open-Meteo](https://open-meteo.com) if you type in a city.
+- Asks GitHub a few times a day whether there is a new version, and tells you. It installs one only when you choose **Update now**, and checks the download against the checksum GitHub lists. Turn this off in the settings under **General**.
 - The Claude widget reads the usage records Claude keeps on your own PC.
 
 ## Build it yourself
 
 Run `build.ps1` in PowerShell. It uses the C# compiler that comes with Windows, so there is nothing to install.
+
+`icon.ps1` draws the app icon.
 
 Not connected to Microsoft or to the Electron framework.

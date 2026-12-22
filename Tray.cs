@@ -55,8 +55,27 @@ public static class Tray
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
     }
+    // Windows shows its taskbar again whenever a window opens or wants attention. Hide it the moment that happens.
+    static uint shell; static IntPtr hook; static Native.WinEvent shown; // the delegate must stay referenced while hooked
+    static void Watch()
+    {
+        uint pid; Native.GetWindowThreadProcessId(Taskbar.Real(), out pid);
+        if (pid != shell) // another Explorer than before
+        {
+            if (hook != IntPtr.Zero) Native.UnhookWinEvent(hook);
+            shell = pid; shown = shown ?? delegate(IntPtr k, uint e, IntPtr h, int obj, int child, uint th, uint tm) { if (obj == 0 && Taskbar.Away) Taskbar.Show(false); };
+            hook = Native.SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, shown, pid, 0, 0);
+        }
+        if (Taskbar.Away) Taskbar.Show(false);
+    }
+    static int calm = 240; // half seconds after our start in which a slow answer is normal: the PC may be starting up too
+    static int silent; // half seconds since the bar last gave a sign of life
     static void Guard(IntPtr inst)
     {
+        if (calm > 0) calm--;
+        if (Dock.Alive) { Dock.Alive = false; silent = 0; }
+        else if (++silent > (calm > 0 ? 160 : 40)) Native.Die(); // hung for 20 seconds: a dead bar must not sit there blocking the mouse
+        if (Taskbar.Real() != IntPtr.Zero) Watch();
         // While Explorer restarts there must be no taskbar window but its own.
         if (Taskbar.Real() == IntPtr.Zero) { if (Own != IntPtr.Zero) { DestroyWindow(Own); Own = IntPtr.Zero; } return; }
         if (Own == IntPtr.Zero)
