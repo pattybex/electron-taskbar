@@ -29,6 +29,21 @@ public static class Native
     [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32")] public static extern bool IsIconic(IntPtr h);
     [DllImport("user32")] public static extern bool IsZoomed(IntPtr h);
+    [DllImport("gdi32")] static extern int D3DKMTSetProcessSchedulingPriorityClass(IntPtr p, int what);
+    [DllImport("kernel32")] static extern bool SetProcessInformation(IntPtr p, int what, ref POWER i, int size);
+    [StructLayout(LayoutKind.Sequential)] struct POWER { public int version, mask, state; }
+    public static void Ahead() // a game in the background may keep the graphics card and the processor full: the little we draw goes first, or everything stutters
+    {
+        try
+        {
+            using (var me = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                D3DKMTSetProcessSchedulingPriorityClass(me.Handle, 4); me.PriorityClass = System.Diagnostics.ProcessPriorityClass.AboveNormal;
+                var p = new POWER { version = 1, mask = 5 }; SetProcessInformation(me.Handle, 4, ref p, 12); // and Windows is not to save power on us or make our timers coarse
+            }
+        }
+        catch (Exception e) { App.Log(e); }
+    }
     [DllImport("user32")] static extern IntPtr GetWindow(IntPtr h, uint c);
     [DllImport("user32")] public static extern int GetWindowLong(IntPtr h, int i);
     [DllImport("user32")] public static extern int SetWindowLong(IntPtr h, int i, int v);
@@ -55,7 +70,8 @@ public static class Native
     public delegate void WinEvent(IntPtr hook, uint e, IntPtr h, int obj, int child, uint thread, uint time);
     [DllImport("user32")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEvent p, uint pid, uint tid, uint flags);
     [DllImport("user32")] public static extern bool UnhookWinEvent(IntPtr h);
-    [DllImport("user32")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint f);
+    [DllImport("user32")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint f);
+    [DllImport("user32")] public static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint f);
     [DllImport("dwmapi")] public static extern int DwmFlush();
     [DllImport("dwmapi")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref RECT margins);
     [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
@@ -328,13 +344,27 @@ public static class Taskbar
     }
     static void SetState(int s) { var d = Data(); d.lParam = (IntPtr)s; Native.SHAppBarMessage(10, ref d); }
 
+    static IEnumerable<IntPtr> Bars() // one on every screen
+    {
+        IntPtr h = Real(); if (h != IntPtr.Zero) yield return h;
+        IntPtr s = IntPtr.Zero;
+        while ((s = Native.FindWindowEx(IntPtr.Zero, s, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) yield return s;
+    }
     public static void Show(bool on) // never waits for Explorer: when that hangs, we must not
     {
-        IntPtr h = Real();
-        if (h != IntPtr.Zero && Native.IsWindowVisible(h) != on) Native.ShowWindowAsync(h, on ? 8 : 0);
-        IntPtr s = IntPtr.Zero;
-        while ((s = Native.FindWindowEx(IntPtr.Zero, s, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
-            if (Native.IsWindowVisible(s) != on) Native.ShowWindowAsync(s, on ? 8 : 0);
+        foreach (var h in Bars()) if (Native.IsWindowVisible(h) != on) Native.ShowWindowAsync(h, on ? 8 : 0);
+    }
+    // Windows shows its bar again whenever it likes, and hiding it afterwards always comes a moment late, longer still beside a game. So it is made see-through as well: nobody sees that moment.
+    // The first time this does wait for Explorer, so only the tray thread and the way out use it.
+    public static void Clear(bool on)
+    {
+        foreach (var h in Bars())
+        {
+            uint key, f; byte a; bool clear = Native.GetLayeredWindowAttributes(h, out key, out a, out f) && a == 0 && (f & 2) != 0; int ex = Native.GetWindowLong(h, -20);
+            if (clear == on) continue;
+            if (on) { Native.SetWindowLong(h, -20, ex | 0x80000); Native.SetLayeredWindowAttributes(h, 0, 0, 2); }
+            else { Native.SetLayeredWindowAttributes(h, 0, 255, 2); Native.SetWindowLong(h, -20, ex & ~0x80000); }
+        }
     }
     public static void Hide()
     {
@@ -347,10 +377,10 @@ public static class Taskbar
         }
         Show(false);
     }
-    public static void Peek() { Away = false; SetState(0); Show(true); } // keeps the marker, so Hide() or Restore() can follow
+    public static void Peek() { Away = false; SetState(0); Clear(false); Show(true); } // keeps the marker, so Hide() or Restore() can follow
     public static void Restore()
     {
-        Away = false;
+        Away = false; Clear(false);
         if (!File.Exists(Marker) || Real() == IntPtr.Zero) return; // without Explorer there is nothing to restore: keep the note for later
         int s;
         int.TryParse(File.ReadAllText(Marker), out s);

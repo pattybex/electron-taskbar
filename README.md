@@ -1,10 +1,12 @@
 <img src="docs/icon.png" width="96" alt="">
 
-# Electron taskbar
+# Electron
 
-A free replacement for the Windows 11 taskbar that moves like liquid.
+A free app that makes Windows 11 feel like yours. It has three parts, and you switch on the ones you want: a **taskbar** that moves like liquid, animated **cursors** with trails and click effects, and satisfying **click sounds**.
 
 **[Website](https://pattybex.github.io/electron-taskbar/)** | **[Download Electron.exe](https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe)**
+
+## Taskbar
 
 - Slides away while you use an app. Rest the mouse on the very bottom of the screen for a second to bring it back; you choose how long.
 - Live previews that come out of the icon you point at as a drop of water, stay tied to the bar and splash back into it, or fall after it when the bar goes down. Also while the menu is open
@@ -12,17 +14,26 @@ A free replacement for the Windows 11 taskbar that moves like liquid.
 - A bar on every monitor, each hiding only for the apps on its own screen
 - Over 30 widgets you drag onto the bar: music, sound waves, a volume mixer for each app, sound output, screen brightness, graphics card, the app that uses your PC the most, ping, to-do list, countdown, water tracker, colour picker, weather, sunrise and sunset, timer, notes, internet speed, Claude usage, your apps and more
 - Styles, accent colours and your own photo as the background. **Liquid metal** makes the bar, the previews and the menus molten chrome that flows when something moves and lies still when nothing does
-- A choice of animations: apps can open out of a water drop, a drop of liquid metal, a portal, a black hole or like a genie, burn their way through the screen or shatter it like glass, icons can wobble like jelly, flip like a coin or light up like neon, and all of it can be turned off
+- A choice of animations: apps can open out of a water drop, a drop of liquid metal, a portal, a black hole or like a genie, burn their way through the screen or shatter it like glass, an app that is already open can grow out of its preview, icons can wobble like jelly, flip like a coin or light up like neon, and all of it can be turned off
+
+## Cursor
+
+- A library of 27 animated pointers, 12 trails and 11 click effects. Pick one and it is on; change its size and colour
+- No added delay: the pointers are ordinary Windows cursors, which Windows itself draws and moves. Trails and click effects are drawn separately and rest while a game fills the screen
+
+## Click sounds
+
+- 24 sounds, from a deep thock to glass, each in several slightly different takes, with volume and tone. They are worked out by the app, not recordings, and stay quiet while a game fills the screen
 
 ## Install
 
 1. **[Download Electron.exe](https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe)**. It is the only file you need.
 2. Open it. It is not signed, so Windows may show a blue warning. If you are happy to run it, choose **More info**, then **Run anyway**.
-3. Pick a style and press **Install**. That is all: Electron puts itself in place and becomes your taskbar. Nothing on your PC changes before that.
+3. Pick a style and press **Install**. That is all: Electron puts itself in place and becomes your taskbar. The cursor and the sounds are off until you turn them on under **Home**. Nothing on your PC changes before that.
 
 ## Uninstall
 
-Right-click the bar, open **Electron settings**, and choose **Uninstall** under **General**. You can also find it in Windows under **Settings > Apps > Installed apps**. It deletes the app, its settings and the Electron.exe you downloaded, and brings your normal Windows taskbar back.
+Open **Electron** from the Start menu, or right-click the bar and choose **Electron settings**, then choose **Uninstall** under **General**. You can also find it in Windows under **Settings > Apps > Installed apps**. It deletes the app, its settings and the Electron.exe you downloaded, and brings your normal Windows taskbar back.
 
 It needs 64-bit Windows 11 and shows on every monitor.
 
@@ -30,6 +41,8 @@ It needs 64-bit Windows 11 and shows on every monitor.
 
 - Installs for your account only, in `%LOCALAPPDATA%\Programs\Electron taskbar`, without needing administrator rights. Your settings are in `%LOCALAPPDATA%\Electron taskbar`.
 - Hides the Windows taskbar while it runs, and puts it back when it quits. If it crashes, it starts itself again.
+- Gives Windows its own cursors while the cursor part is on, and has Windows put yours back when you turn it off, quit or uninstall.
+- Trails, click effects and click sounds need to know when the mouse moves or a button is pressed. Nothing about it is kept or sent, and nothing listens while they are off.
 - Listens for the Windows key so it can open its own menu. You can turn that off in the settings.
 - Starts when you turn on your PC, if you leave that on in the setup. It uses a task called "Electron taskbar" in Task Scheduler, because Windows makes ordinary startup apps wait. You can turn that off in the settings under **General**.
 - Looks up the weather from [Open-Meteo](https://open-meteo.com) if you type in a city.

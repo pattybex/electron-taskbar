@@ -119,7 +119,7 @@ public class Preview : Window
     readonly Swell swell = new Swell();
     double deep, ball = Ball, lift, snap, falls; bool sinking, falling, dived, spray; DateTime since; // deep: from the far side of the window to the middle of the bar; ball: size of the drop; lift: how much it gathers in its middle instead of at the neck; snap: how far the neck has torn; sinking: the bar is on its way out of the screen; falling, falls, since: and so is the drop, for how long; dived: it has gone under; spray: droplets are about to come off
     AppItem app, next; string shown = ""; IntPtr hwnd; bool leaving, home; Rect body, neck, area; Color hue; // home: the drop has touched the bar again
-    Blob glass; Backdrop seen; double light = 1; Brush behind, tint;
+    Blob glass; Backdrop seen; Brush behind, tint;
     static readonly Pen rim = Goo.Ice(new Pen(Goo.Ice(new LinearGradientBrush(Color.FromArgb(0x78, 255, 255, 255), Color.FromArgb(0x24, 255, 255, 255), 90)), 1.2));
 
     public Preview(Dock d, Settings s)
@@ -149,6 +149,14 @@ public class Preview : Window
         open.Interval = TimeSpan.FromMilliseconds(up ? 40 : 100); open.Start();
     }
     public void Away() { open.Stop(); asked++; close.Stop(); if (Out) close.Start(); }
+    void Bring(IntPtr h) { Fx.Bring(h, S.SwitchStyle, this, app == null ? null : app.Icon); }
+    public IntPtr Handle { get { return hwnd; } }
+    public Fx.Seat Take(IntPtr h) // where the window's picture is now, for the animation that carries on from there
+    {
+        var l = live.FirstOrDefault(q => q.Of != null && q.Of.H == h); if (!Out || leaving || l == null || l.Source.Width <= 0 || Math.Min(wide.X, high.X) < .85) return null;
+        var at = Fit(new Size(l.Source.Width / dpi, l.Source.Height / dpi), l.At.TransformToAncestor(all).TransformBounds(new Rect(3, 3, l.At.ActualWidth - 6, l.At.ActualHeight - 6))); var panel = body; at.Offset(Left, Top); panel.Offset(Left, Top);
+        return new Fx.Seat { Picture = at, Panel = panel, Glass = Goo.Ice(new SolidColorBrush(D.Shown(foot.X))) };
+    }
     public void Leave()
     {
         open.Stop(); close.Stop(); asked++;
@@ -228,7 +236,7 @@ public class Preview : Window
     {
         if (Out) return; Ready(); if (warmed) return; warmed = true;
         foreach (var t in new[] { typeof(Preview), typeof(Swell), typeof(Blob), typeof(Backdrop) }) foreach (var m in t.GetMethods((System.Reflection.BindingFlags)62)) if (!m.IsAbstract) System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(m.MethodHandle); // 62: every method declared there
-        if (Pane.Works && glass == null) water.Dye(glass = new Blob()); if (glass != null) glass.Cast(S.Metal); var first = Photograph();
+        if (Pane.Works && glass == null) water.Dye(glass = new Blob()); if (glass != null) glass.Cast(D.Metal); var first = Photograph();
         row.Children.Add(Card(new AppItem { Name = "" }, new Win { H = D.Handle, Title = "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789" }, 300)); row.Opacity = 1; row.CacheMode = Goo.Ice(new BitmapCache(dpi)); UpdateLayout(); // drawn, though nobody sees it: that is what fetches the letters
         var t1 = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) }; t1.Tick += delegate { t1.Stop(); if (!Out) { Clear(); row.Opacity = 0; row.CacheMode = null; } }; t1.Start();
     }
@@ -240,7 +248,7 @@ public class Preview : Window
         if (app != a || fresh || leaving) { if (app != null && app != a && !fresh) D.BlobOut(app, false); D.BlobOut(a, true); }
         open.Stop(); app = a; shown = Key(a); leaving = sinking = falling = false; Through(false);
         bool shader = Pane.Works && (fresh ? seen != null : glass != null); if (!shader) { glass = null; water.Dye(null); } else if (glass == null) water.Dye(glass = new Blob());
-        if (fresh && seen != null) { light = seen.Dim(S.Style == "White"); if (shader) glass.Behind(seen.Sharp, seen.Soft); behind = Goo.Ice(new ImageBrush(seen.Soft) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, Width, Height) }); seen = null; } // the cards let go of the big picture themselves
+        if (fresh && seen != null) { if (shader) glass.Behind(seen.Sharp, seen.Soft); behind = Goo.Ice(new ImageBrush(seen.Soft) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, Width, Height) }); seen = null; } // the cards let go of the big picture themselves
         var c = GlassPanel.Tone(S); if (behind == null) c.A = 235; else c.A = Math.Max((byte)105, c.A); tint = Goo.Ice(new SolidColorBrush(c));
         var icon = a.Icon == null ? null : a.Icon.Source; seed.Source = icon; hue = Fx.Colour(icon as BitmapSource);
 
@@ -260,7 +268,6 @@ public class Preview : Window
         outward.To = show.To = 1;
         double l = Math.Min(Math.Min(left.X, left.To), Math.Min(foot.X, foot.To) - 60), r = Math.Max(Math.Max(right.X, right.To), Math.Max(foot.X, foot.To) + 60); // everything it will pass over; only this is drawn
         area = new Rect(Math.Floor(l - D.Area.X - 60), 0, Math.Ceiling(r - l + 120), Height); Cover();
-        if (glass != null) { glass.Set(Blob.Tint, c); glass.Set(Blob.Foot, D.BarTint); }
         if (fresh) { Out = true; Changed(); }
         Put(); Room(true); UpdateLayout();
         Native.SetWindowPos(hwnd, D.Handle == IntPtr.Zero ? (IntPtr)(-1) : D.Handle, 0, 0, 0, 0, 0x13); // right behind the bar
@@ -306,7 +313,7 @@ public class Preview : Window
         var head = new DockPanel { Margin = new Thickness(2, 0, 0, 7), Height = 34 };
         Action<Button> right = delegate(Button x) { DockPanel.SetDock(x, System.Windows.Controls.Dock.Right); head.Children.Add(x); };
         right(Button("\uE8BB", "Close " + w.Title, delegate { Tell(h, b, Native.Shut); }));
-        if (wide >= 190) right(small ? Button("\uE923", "Restore " + w.Title, delegate { Leave(); Dock.Focus(h); }) : Button("\uE921", "Minimise " + w.Title, delegate { Tell(h, b, Native.Minimise); }));
+        if (wide >= 190) right(small ? Button("\uE923", "Restore " + w.Title, delegate { Bring(h); }) : Button("\uE921", "Minimise " + w.Title, delegate { Tell(h, b, Native.Minimise); }));
         head.Children.Add(new Image { Source = icon, Width = 24, Height = 24, Margin = new Thickness(0, 0, 9, 0) });
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; head.Children.Add(words);
         TextBlock app = Dock.Text(Dock.NameOf(a) + (small ? ", minimised" : ""), 12.5, true, "TextBrush"), name = Dock.Text(w.Title, 11, false, "SubBrush"); l.Of = w; l.Name = name;
@@ -320,7 +327,7 @@ public class Preview : Window
         var up = new Lift(); lifts.Add(up);
         b = new Button { Content = sp, Padding = new Thickness(7), Focusable = false, Style = (Style)Application.Current.Resources["Flat"], RenderTransformOrigin = new Point(.5, .5), RenderTransform = up.S };
         AutomationProperties.SetName(b, w.Title);
-        b.Click += delegate { Leave(); Dock.Focus(w.H); };
+        b.Click += delegate { Bring(w.H); };
         b.MouseEnter += delegate { up.K.To = 1.035; if (!leaving && high.X > .9) swell.Push(55, Math.Atan2(-.3, b.TranslatePoint(new Point(b.ActualWidth / 2, 0), row).X * 2 / Math.Max(1, row.ActualWidth) - 1), .4); Loop.Run(Step); }; b.MouseLeave += delegate { up.K.To = 1; Loop.Run(Step); };
         return b;
     }
@@ -376,9 +383,9 @@ public class Preview : Window
         {
             glass.Set(Blob.Body, mid - area.X, low - H / 2, W / 2, H / 2); glass.Set(Blob.Neck, leaves - area.X, stand - area.X, edge, half);
             glass.Set(Blob.Lie, (before - after) / 32, (rise - (before + after) / 2) / 256 + mound.X / 1800, gulp, swell); glass.Set(Blob.More, snap, mouseX.X - area.X, dir > 0 ? mouseY.X : Height - mouseY.X, near.X);
-            glass.Set(Blob.Form, r, (leaving && home ? 3 : Mix(4.5, 8, stir)) * .69, light, D.BarLight(light)); glass.Set(Blob.Look, S.Style == "White" ? 1 : 0, stir, round, lean.X);
+            glass.Set(Blob.Form, r, (leaving && home ? 3 : Mix(4.5, 8, stir)) * .69, D.BarLight, 0); glass.Set(Blob.Look, S.Style == "White" ? 1 : 0, stir, round, lean.X);
             glass.Set(Blob.Hue, hue.R / 255.0, hue.G / 255.0, hue.B / 255.0, .8 * (1 - Goo.Smooth(open * 1.7)));
-            D.Cast(glass, D.Area.X + area.X, Top, flow); this.swell.Show(glass, mid, low, W, H, area.X, round, falling && !dived ? Goo.Smooth(fall.V / 1300) * round : 0);
+            D.Cast(glass, D.Area.X + area.X, Top + area.Y, foot.X, flow); this.swell.Show(glass, mid, low, W, H, area.X, round, falling && !dived ? Goo.Smooth(fall.V / 1300) * round : 0);
         }
         else
         {

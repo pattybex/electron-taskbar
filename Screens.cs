@@ -25,6 +25,7 @@ public partial class Dock
         if (m != null) scr = m.R; // none while the screens are being switched: the news of the next ones is on its way
         Area = new Rect(scr.X / dpi, scr.Y / dpi, scr.Width / dpi, scr.Height / dpi);
     }
+    public bool Covers(Native.RECT r) { return r.L <= scr.Left && r.T <= scr.Top && r.R >= scr.Right && r.B >= scr.Bottom; } // fills this whole screen
     public static Dock At(double x, double y) { return All.OrderBy(d => Math.Max(0, Math.Max(d.scr.Left - x, x - d.scr.Right + 1)) + Math.Max(0, Math.Max(d.scr.Top - y, y - d.scr.Bottom + 1))).FirstOrDefault(); } // the nearest: a bar on its way out is just past the edge
     public static void Summon(string what) // the Windows key: where a panel is open already, or else where the mouse is
     {
@@ -56,6 +57,17 @@ public partial class Dock
     }
 
     bool Covers(IntPtr h) { Native.RECT r; return Native.GetWindowRect(h, out r) && r.L <= scr.Left && r.T <= scr.Top && r.R >= scr.Right && r.B >= scr.Bottom; }
+    bool Fills(IntPtr h) // a game or a video that wants this whole screen for itself
+    {
+        Native.RECT w, c; var o = new Native.POINT();
+        return !Native.IsZoomed(h) && Native.GetWindowRect(h, out w) && Painted.GetClientRect(h, out c) && Painted.ClientToScreen(h, ref o) && Whole(scr, w, new Native.RECT { L = o.X, T = o.Y, R = o.X + c.R, B = o.Y + c.B }, Native.GetWindowLong(h, -16));
+    }
+    // An ordinary window may be just as large as the screen, now that no space is kept free for a taskbar. It still has its frame, so what is inside does not fit the screen exactly.
+    internal static bool Whole(Rectangle s, Native.RECT w, Native.RECT inside, int style)
+    {
+        if (w.L > s.Left || w.T > s.Top || w.R < s.Right || w.B < s.Bottom) return false;
+        return (style & 0xC40000) != 0xC40000 || Math.Abs(inside.L - s.Left) + Math.Abs(inside.T - s.Top) + Math.Abs(inside.R - s.Right) + Math.Abs(inside.B - s.Bottom) < 4;
+    }
     bool Here(IntPtr h) // is this window on our screen?
     {
         Native.RECT r; if (All.Count < 2) return true;

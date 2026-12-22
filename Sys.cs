@@ -33,7 +33,7 @@ public static class WinKey
     static Action<string> on;
     static Proc keep; // the hook holds no reference of its own
     static bool held, combo;
-    static int swallowed;
+    static int swallowed, seen = Environment.TickCount - 9999; // when the hook last saw the Windows key go down
 
     public static void Start(Action<string> action)
     {
@@ -68,20 +68,21 @@ public static class WinKey
     // But that is only the net. A hotkey does reach us, so we hear the press; the release would then open their menu, unless the focus is ours by then:
     // with the dot in front we get to see the keys again, and all goes as it does anywhere else. Any other key gives the focus back to the game first.
     sealed class Dot : System.Windows.Forms.Form { protected override void WndProc(ref System.Windows.Forms.Message m) { if (m.Msg == 0x312) Pressed(); base.WndProc(ref m); } }
-    static Native.WinEvent front; static Dot dot; static int took; static IntPtr game;
+    static Native.WinEvent front; static Dot dot; static int took; static IntPtr game, mark; // game: who had the focus before the dot, whose window is mark
+    public static IntPtr Past(IntPtr h) { return h == mark ? game : h; }
     static readonly System.Windows.Forms.Timer sure = new System.Windows.Forms.Timer { Interval = 90 };
     static void Watch()
     {
         dot = new Dot { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, ShowInTaskbar = false, Opacity = .01 };
         dot.MouseDown += delegate { sure.Stop(); on("instead"); }; dot.Deactivate += delegate { dot.Hide(); };
         sure.Tick += delegate { sure.Stop(); dot.Hide(); if (Theirs(Native.GetForegroundWindow())) Shut(); }; // something ate the click
-        RegisterHotKey(dot.Handle, 1, 0x4008, 0x5B); RegisterHotKey(dot.Handle, 2, 0x4008, 0x5C); front = Missed; Native.SetWinEventHook(3, 3, IntPtr.Zero, front, 0, 0, 2); Native.SetWinEventHook(0x8018, 0x8018, IntPtr.Zero, front, 0, 0, 2); // a window got the focus; one became visible, for when the game keeps the focus
+        mark = dot.Handle; RegisterHotKey(dot.Handle, 1, 0x4008, 0x5B); RegisterHotKey(dot.Handle, 2, 0x4008, 0x5C); front = Missed; Native.SetWinEventHook(3, 3, IntPtr.Zero, front, 0, 0, 2); Native.SetWinEventHook(0x8018, 0x8018, IntPtr.Zero, front, 0, 0, 2); // a window got the focus; one became visible, for when the game keeps the focus
     }
     static void Pressed()
     {
-        if (!Enabled || held) return; // nothing kept the key from us
+        if (!Enabled) return; if (Environment.TickCount - seen < 200) { Native.Keys(0xE8); return; } // nothing kept the key from us; but a game can have the focus again by the time it is let go of. Not "held": a release we never got to see, in a game, would leave that on for good
         game = Native.GetForegroundWindow(); Native.SetWindowPos(dot.Handle, (IntPtr)(-1), -30000, -30000, 5, 5, 0x10); dot.Show(); Native.SetForegroundWindow(dot.Handle);
-        combo = false; held = Down(0x5B) || Down(0x5C); if (!held) Back(); // let go of already: Missed is next
+        combo = false; held = Down(0x5B) || Down(0x5C); if (held) Native.Keys(0xE8); else Back(); // from here on it is a combination to Windows, whoever gets to see the release. Let go of already: Missed is next
     }
     static void Back() { if (Native.GetForegroundWindow() == dot.Handle) Native.SetForegroundWindow(game); dot.Hide(); }
     static bool Theirs(IntPtr h)
@@ -91,7 +92,7 @@ public static class WinKey
     }
     static void Missed(IntPtr k, uint ev, IntPtr h, int obj, int child, uint th, uint tm)
     {
-        if (!Enabled || obj != 0 || ev != 3 && Environment.TickCount - took < 1000 || !Theirs(h)) return; // both at once are one opening
+        if (obj != 0) return; bool theirs = Theirs(h); if (ev == 3 && !theirs) game = h; if (!Enabled || ev != 3 && Environment.TickCount - took < 1000 || !theirs) return; // both at once are one opening
         took = Environment.TickCount; sure.Stop(); Native.POINT p; Native.GetCursorPos(out p); var b = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(p.X, p.Y)).Bounds;
         foreach (var at in Spots(p, b))
         {
@@ -118,7 +119,7 @@ public static class WinKey
     {
         if (vk == 0x5B || vk == 0x5C)
         {
-            if (down) { if (!held) combo = false; held = true; }
+            if (down) { combo = false; held = true; seen = Environment.TickCount; } // always a new press: once another key is down, this one no longer repeats
             else { if (held && !combo) Fire("start"); held = false; }
             return false;
         }
@@ -303,6 +304,7 @@ public static class Audio
         }
         return l;
     }
+    public static string Default() { IDevice d; string id; return ((IEnum)new Enumerator()).GetDefaultAudioEndpoint(0, 1, out d) == 0 && d.GetId(out id) == 0 ? id : null; }
     public static bool Use(string id) { var p = (IPolicy)new Policy(); bool ok = true; for (int role = 0; role < 3; role++) ok &= p.SetDefaultEndpoint(id, role) == 0; return ok; }
 
     [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

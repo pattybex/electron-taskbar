@@ -139,9 +139,9 @@ public partial class Dock
         ((TextBlock)settingsWin.FindName("UpdateText")).Text = "You have version " + Update.Name(Update.Mine) + (text == "" ? "" : ". " + text) + (text == "" || text.EndsWith("?") || text.EndsWith(".") ? "" : ".");
         var b = (Button)settingsWin.FindName("UpdateNow"); b.Content = found == null ? "Check now" : "Update to " + Update.Name(found.V); b.IsEnabled = !updating;
     }
-    void OfferUpdate() // comes and goes with the bar, so never over a game
+    void OfferUpdate() // comes and goes with the bar, so never over a game; without a bar it asks for itself
     {
-        if (found == null || away != 0 || notice != null || panel != null || !S.AutoUpdate || Sliding || DateTime.Now < quiet) return;
+        if (found == null || (S.Bar ? away != 0 : Game()) || notice != null || panel != null || !S.AutoUpdate || Sliding || DateTime.Now < quiet) return;
         notice = new Notice(this, S);
         notice.Say("Electron " + Update.Name(found.V) + " is out", "You have " + Update.Name(Update.Mine) + ". Updating takes a few seconds and keeps your settings.",
             new KeyValuePair<string, Action>("Update now", InstallUpdate), new KeyValuePair<string, Action>("Later", delegate { quiet = DateTime.Now.AddDays(1); HideNotice(); }));

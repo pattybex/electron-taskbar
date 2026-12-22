@@ -150,8 +150,8 @@ public class Painted
     static bool Far(int a, int b) { return Math.Abs((a & 255) - (b & 255)) + Math.Abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.Abs((a >> 16 & 255) - (b >> 16 & 255)) > 24; }
 
     [System.Runtime.InteropServices.DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint how);
-    [System.Runtime.InteropServices.DllImport("user32")] static extern bool GetClientRect(IntPtr h, out Native.RECT r);
-    [System.Runtime.InteropServices.DllImport("user32")] static extern bool ClientToScreen(IntPtr h, ref Native.POINT p);
+    [System.Runtime.InteropServices.DllImport("user32")] internal static extern bool GetClientRect(IntPtr h, out Native.RECT r);
+    [System.Runtime.InteropServices.DllImport("user32")] internal static extern bool ClientToScreen(IntPtr h, ref Native.POINT p);
     public static int[] Picture(IntPtr h) // can take as long as the app is busy, so never on our own thread
     {
         const int across = 48, down = 27; Native.RECT r, c; var o = new Native.POINT(); if (!Native.GetWindowRect(h, out r) || !GetClientRect(h, out c) || !ClientToScreen(h, ref o)) return null;
@@ -170,7 +170,7 @@ public class Painted
 // Launch animation: a drop of water leaves the dock and rises. The app's window is kept out of sight
 // behind a picture of the screen as it was, until the drop grows and opens onto it. Nothing is done
 // to the app's window itself, so a crash here can never leave it hidden.
-public class Fx
+public partial class Fx
 {
     static Fx current;
     class Bubble { public double X, Y, VX, VY, R, Age, Life; }
@@ -184,9 +184,9 @@ public class Fx
         // would copy the whole screen through the CPU on every frame.
         stage = new Window { WindowStyle = WindowStyle.None, Background = Brushes.Transparent, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, ShowActivated = false, IsHitTestVisible = false, Title = "Electron launch", Left = -32000, Top = 0, Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight };
         stage.SourceInitialized += delegate { var h = new WindowInteropHelper(stage).Handle; HwndSource.FromHwnd(h).CompositionTarget.BackgroundColor = Colors.Transparent; Native.SeeThrough(h, true); };
-        stage.Show(); stage.Dispatcher.BeginInvoke((Action)delegate { if (current == null && stage != null) stage.Hide(); }, DispatcherPriority.ApplicationIdle);
+        stage.Show(); stage.Dispatcher.BeginInvoke((Action)delegate { if (current == null && swap == null && stage != null) stage.Hide(); }, DispatcherPriority.ApplicationIdle);
     }
-    public static void Rest() { if (stage == null || current != null) return; stage.Close(); stage = null; } // hands its memory back
+    public static void Rest() { if (stage == null || current != null || swap != null) return; stage.Close(); stage = null; } // hands its memory back
     readonly Surface view = new Surface(), top = new Surface(); Drip water; Rect area; readonly Color tint; // top: what floats in the water; area: the part of the screen that is drawn
     readonly Random rnd = new Random();
     readonly List<Bubble> bubbles = new List<Bubble>();
@@ -225,18 +225,20 @@ public class Fx
     {
         var from = img == null || img.Source == null ? null : PresentationSource.FromVisual(img);
         if (from == null) return;
-        if (current != null) current.Close();
-        var px = img.PointToScreen(new Point(img.ActualWidth / 2, img.ActualHeight / 2)); var p = from.CompositionTarget.TransformFromDevice.Transform(px); var on = Dock.At(px.X, px.Y).Area;
-        double dpi = from.CompositionTarget.TransformToDevice.M11;
-        if (over != null) { over.Hide(); Native.DwmFlush(); Native.DwmFlush(); }
+        if (current != null) current.Close(); turn++; if (swap != null) swap.Close();
+        var px = img.PointToScreen(new Point(img.ActualWidth / 2, img.ActualHeight / 2)); var p = from.CompositionTarget.TransformFromDevice.Transform(px); var dock = Dock.At(px.X, px.Y); var on = dock.Area;
+        double dpi = from.CompositionTarget.TransformToDevice.M11; var hide = GlassPanel.Shown.Concat(new[] { dock.Above }).ToList();
+        if (over != null) { hide.Add(new WindowInteropHelper(over).Handle); over.Hide(); dock.Unseen(true); } // the bar leaves while the app opens: a picture of it would stay behind as a ghost
+        foreach (var q in hide) if (q != IntPtr.Zero) Native.SetWindowDisplayAffinity(q, 0x11); // hidden is not enough: on a busy graphics card it can still be on screen for a moment
         int left = (int)Math.Round(on.X * dpi), top = (int)Math.Round(on.Y * dpi), across = (int)Math.Round(on.Width * dpi), tall = (int)Math.Round(on.Height * dpi); var source = img.Source; double size = img.ActualWidth;
         BitmapSource shot;
         try { shot = await System.Threading.Tasks.Task.Run(() => Glass.Picture(left, top, across, tall)); }
         catch (Exception e) { App.Log(e); return; } // no picture, no animation; the app opens all the same
-        if (current != null) current.Close();
+        finally { if (over != null) dock.Unseen(false); foreach (var q in hide) if (q != IntPtr.Zero) Native.SetWindowDisplayAffinity(q, 0); }
+        if (current != null) current.Close(); if (swap != null) swap.Close();
         var f = current = new Fx(source, p, size, dpi, shot, style, on);
-        f.Show();
-                Loop.Run(delegate(double dt) { try { return f.Step(dt); } catch { f.Close(); throw; } }); // must never stay behind on the screen
+        f.Show(over == null ? IntPtr.Zero : dock.Handle);
+        Loop.Run(delegate(double dt) { try { return f.Step(dt); } catch { f.Close(); throw; } }); // must never stay behind on the screen
         if (f.water != null) { var b = await System.Threading.Tasks.Task.Run(() => Glass.Blurred(shot)); if (!f.gone) f.soft.ImageSource = b; } // the drop can set off without it
     }
 
@@ -276,12 +278,12 @@ public class Fx
         hook2 = Native.SetWinEventHook(3, 3, IntPtr.Zero, heard, 0, 0, 2); // another window came to the front
     }
     readonly Rect place; readonly ImageBrush soft;
-    void Show()
+    void Show(IntPtr behind) // from the menu it opens behind the bar, which stays alive; from the bar itself in front of it
     {
         Ready(); me = new WindowInteropHelper(stage).Handle;
         stage.Left = place.X; stage.Top = place.Y; stage.Width = Width; stage.Height = Height;
         var on = new Grid { Children = { view, top } }; if (deep != null) on.Children.Insert(0, deep); stage.Content = on; stage.Show();
-        Native.SetWindowPos(me, (IntPtr)(-1), 0, 0, 0, 0, 0x13); // in front of whatever has come up since the last time
+        Native.SetWindowPos(me, behind == IntPtr.Zero ? (IntPtr)(-1) : behind, 0, 0, 0, 0, 0x13); // in front of whatever has come up since the last time
     }
     void Close()
     {
@@ -289,7 +291,7 @@ public class Fx
         gone = true; if (thumb != IntPtr.Zero) Preview.DwmUnregisterThumbnail(thumb); Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
         behind.ImageSource = lens.ImageSource = null; if (deep != null) deep.Children.Clear(); view.Dye(null); view.Paint(dc => { }); top.Paint(dc => { });
         if (current == this) current = null;
-        if (me != IntPtr.Zero) stage.Dispatcher.BeginInvoke((Action)delegate { if (current != null || stage == null) return; stage.Content = null; stage.Hide(); Dock.Tidy(); }, DispatcherPriority.ContextIdle); // once nothing is left on it, so the next time does not begin with this picture
+        if (me != IntPtr.Zero) Clear();
     }
 
     // The first use compiles all of this, which would show as a hitch; done once, unseen, at startup.
@@ -304,6 +306,7 @@ public class Fx
         foreach (var k in new[] { "Portal", "Black hole", "Burn", "Genie", "Shatter", "Liquid metal" }) { f = new Fx(dot, new Point(100, 100), 30, 1, dot, k, big); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = f.taking = f.dressed = true; f.Step(.016); if (k == "Shatter") f.Step(.2); f.Close(); }
         f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Line", big); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = true; f.Step(.016); f.Close();
         f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Grow", big); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = true; f.Step(.016); f.Close();
+        foreach (var k in new[] { "Enlarge", "Bubble", "Slide", "Doors", "Blinds" }) new Swap(IntPtr.Zero, k, dot, new Rect(0, 0, 800, 600), 1, new Seat { Picture = new Rect(100, 100, 90, 60), Panel = new Rect(90, 80, 110, 90), Glass = Brushes.Gray }, new Point(), IntPtr.Zero, null).Rehearse(new Rect(50, 50, 600, 400));
     }
     readonly Vector origin; double rest; // size of the drop while it waits
     void Blow(double cx, double cy, double w, double h, int n, double speed)

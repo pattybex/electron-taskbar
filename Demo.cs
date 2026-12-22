@@ -20,7 +20,7 @@ public class Demo : Surface
     static double Mix(double a, double b, double k) { return a + (b - a) * k; }
     static double Swing(double p) { return p <= 0 ? 0 : 1 - Math.Exp(-6 * p) * Math.Cos(11 * p); } // past its place and back
     static Rect Around(double x, double y, double w, double h) { return new Rect(x - Math.Max(0, w) / 2, y - Math.Max(0, h) / 2, Math.Max(0, w), Math.Max(0, h)); }
-    void Draw() { Paint(delegate(DrawingContext dc) { dc.PushClip(new RectangleGeometry(new Rect(0, 0, W, H), 7, 7)); dc.DrawRectangle(desk, null, new Rect(0, 0, W, H)); if (set == "Launch") Launch(dc); else if (set == "Panel") Panel(dc); else Hover(dc); dc.Pop(); }); }
+    void Draw() { Paint(delegate(DrawingContext dc) { dc.PushClip(new RectangleGeometry(new Rect(0, 0, W, H), 7, 7)); dc.DrawRectangle(desk, null, new Rect(0, 0, W, H)); if (set == "Launch") Launch(dc); else if (set == "Switch") Switch(dc); else if (set == "Panel") Panel(dc); else Hover(dc); dc.Pop(); }); }
     void Bar(DrawingContext dc) { dc.DrawRoundedRectangle(bar, null, Around(W / 2, H - 9, 64, 11), 4, 4); }
     void Dots(DrawingContext dc, bool middle) { for (int i = -1; i < 2; i++) if (i != 0 || middle) dc.DrawRoundedRectangle(icon, null, Around(W / 2 + i * 15, H - 9, 6, 6), 2, 2); }
     void Window(DrawingContext dc, Rect r, double round, double o)
@@ -81,6 +81,24 @@ public class Demo : Surface
         else if (kind == "Zoom") Window(dc, Around(W / 2, Mix(Mix(H - 9, 34, up), 26, o), Mix(10, full.Width, o), Mix(10, full.Height, o)), 4, up);
         else if (kind == "Grow") { double g = 1 - Math.Pow(1 - Goo.Clamp((p - .12) / .7), 3); Window(dc, Around(W / 2, Mix(H - 9, 26, g), Mix(6, full.Width, g), Mix(6, full.Height, g)), Mix(2, 4, g), g * 4); }
         else { double r = Goo.Smooth(p / .85) * 74; dc.PushClip(new EllipseGeometry(new Point(W / 2, H - 9), r, r)); Window(dc, full, 4, 1); dc.Pop(); dc.DrawEllipse(null, new Pen(bar, 1.5), new Point(W / 2, H - 9), r, r); }
+    }
+    void Switch(DrawingContext dc)
+    {
+        double p = t == Rest ? .5 : Goo.Clamp((t - .12) / .7), e = 1 - Math.Pow(1 - p, 3), q = t == Rest ? .36 : e; var full = Around(W / 2, 26, 74, 38); var from = new Rect(W / 2 - 13, 34, 26, 14);
+        if (kind == "Enlarge" || kind == "Bubble")
+        {
+            double s = kind == "Bubble" && t != Rest ? Swing(p * 1.2) : q; var r = new Rect(Mix(from.X, full.X, q), Mix(from.Y, full.Y, q), Mix(from.Width, full.Width, s), Mix(from.Height, full.Height, q)); r.X = W / 2 - r.Width / 2; Bar(dc); Dots(dc, true);
+            var g = r; g.Inflate(4, 4); dc.PushOpacity(1 - Goo.Smooth((q - .5) / .5)); double c = kind == "Bubble" ? g.Height / 2.2 : 4; if (kind == "Bubble") g.Inflate(5, 1); dc.DrawRoundedRectangle(bar, ring, g, c, c); dc.Pop(); Window(dc, r, 2, 1); return;
+        }
+        if (kind == "Slide") { full.Y += (1 - q) * 50; Window(dc, full, 4, 1); Bar(dc); Dots(dc, true); return; }
+        Window(dc, full, 4, 1); int n = kind == "Doors" ? 2 : kind == "Blinds" ? 7 : 0;
+        for (int i = 0; i < n; i++) // panes of the old picture, turning away
+        {
+            double u = Goo.Smooth(n == 2 ? p : p * 1.7 - i * .1), thin = Math.Cos(u * Math.PI / 2), w = full.Width / n, l = full.X + i * w, low = n == 2 ? 5 * u : 0; if (thin < .03) continue;
+            double a = n == 2 ? i == 0 ? l : l + w * (1 - thin) : l + w * (1 - thin) / 2, b = a + w * thin, ya = n == 2 && i == 1 ? low : 0, yb = n == 2 && i == 0 ? low : 0; var g = new StreamGeometry();
+            using (var d = g.Open()) { d.BeginFigure(new Point(a, full.Top + ya), true, true); d.PolyLineTo(new[] { new Point(b, full.Top + yb), new Point(b, full.Bottom - yb), new Point(a, full.Bottom - ya) }, true, true); } dc.DrawGeometry(shard, null, g);
+        }
+        Bar(dc); Dots(dc, true);
     }
     void Panel(DrawingContext dc)
     {

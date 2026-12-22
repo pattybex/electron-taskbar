@@ -196,6 +196,7 @@
     </Style></Setter.Value></Setter>
   </Style>
 
+  <ControlTemplate x:Key="NavHead" TargetType="ListBoxItem"><TextBlock Text="{TemplateBinding Content}" Margin="14,16,0,6" FontSize="12.5" Foreground="#8E8E98"/></ControlTemplate>
   <Style TargetType="TextBox">
     <Setter Property="Background" Value="#1AFFFFFF"/>
     <Setter Property="Foreground" Value="#F2F2F5"/>

@@ -66,7 +66,7 @@ public static class Tray
             shell = pid; shown = shown ?? delegate(IntPtr k, uint e, IntPtr h, int obj, int child, uint th, uint tm) { if (obj == 0 && Taskbar.Away) Taskbar.Show(false); };
             hook = Native.SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, shown, pid, 0, 0);
         }
-        if (Taskbar.Away) Taskbar.Show(false);
+        if (Taskbar.Away) { Taskbar.Show(false); Taskbar.Clear(true); if (!Taskbar.Away) Taskbar.Clear(false); } // it may have been asked back meanwhile
     }
     static int calm = 240; // half seconds after our start in which a slow answer is normal: the PC may be starting up too
     static int silent; // half seconds since the bar last gave a sign of life

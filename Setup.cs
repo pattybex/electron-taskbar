@@ -14,7 +14,7 @@ public static class Setup
 {
     static readonly string Mark = Settings.Testing ? " test" : "", Key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Electron taskbar" + Mark;
     static readonly string Folder = Settings.Testing ? Path.Combine(Settings.Dir, "program") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Electron taskbar");
-    static readonly string Link = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Electron taskbar" + Mark + ".lnk");
+    static readonly string Link = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Electron" + Mark + ".lnk"), OldLink = Path.Combine(Path.GetDirectoryName(Link), "Electron taskbar" + Mark + ".lnk"); // as it was called up to 1.7
     static readonly string Me = Assembly.GetExecutingAssembly().Location;
     public static readonly string Exe = Path.Combine(Folder, "Electron.exe");
     public static bool Here { get { return Same(Me, Exe); } }
@@ -41,10 +41,10 @@ public static class Setup
         try
         {
             if (!Here) return;
-            dynamic l = ((dynamic)Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"))).CreateShortcut(Link); l.TargetPath = Exe; l.Description = "Electron taskbar and its settings"; l.Save();
+            dynamic l = ((dynamic)Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"))).CreateShortcut(Link); l.TargetPath = Exe; l.Description = "Taskbar, cursor and click sounds"; l.Save(); File.Delete(OldLink);
             using (var k = Registry.CurrentUser.CreateSubKey(Key))
             {
-                k.SetValue("DisplayName", "Electron taskbar"); k.SetValue("DisplayIcon", Exe); k.SetValue("DisplayVersion", Update.Name(Update.Mine)); k.SetValue("Publisher", "pattybex"); k.SetValue("InstallLocation", Folder);
+                k.SetValue("DisplayName", "Electron"); k.SetValue("DisplayIcon", Exe); k.SetValue("DisplayVersion", Update.Name(Update.Mine)); k.SetValue("Publisher", "pattybex"); k.SetValue("InstallLocation", Folder);
                 k.SetValue("UninstallString", "\"" + Exe + "\" --uninstall"); k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1); k.SetValue("EstimatedSize", (int)(new FileInfo(Exe).Length / 1024));
             }
         }
@@ -71,9 +71,9 @@ public static class Setup
         Update.After(pid);
         for (int i = 0; i < 60 && Process.GetProcesses().Any(p => Same(Native.ExeOf(p.Id), exe)); i++) Thread.Sleep(250); // its helper puts the Windows taskbar back
         for (int i = 0; i < 60 && File.Exists(Taskbar.Marker); i++) { using (App.Turn()) Taskbar.Restore(); if (File.Exists(Taskbar.Marker)) Thread.Sleep(250); }
-        bool clean = true;
+        Pointer.Undo(); bool clean = true;
         foreach (var f in new[] { exe, Exe, Downloaded, OldDownload, Path.Combine(Path.GetDirectoryName(exe), "Electron.old.exe") }.Where(f => f != null).Distinct(StringComparer.OrdinalIgnoreCase)) if (Ours(f)) clean &= Try(() => File.Delete(f)); // only ever our own program
-        File.Delete(Link); Registry.CurrentUser.DeleteSubKeyTree(Key, false);
+        File.Delete(Link); File.Delete(OldLink); Registry.CurrentUser.DeleteSubKeyTree(Key, false);
         if (Directory.Exists(Folder) && !Directory.EnumerateFileSystemEntries(Folder).Any()) Directory.Delete(Folder);
         clean &= Try(() => { if (Directory.Exists(Settings.Dir)) Directory.Delete(Settings.Dir, true); });
         if (!Settings.Testing) MessageBox.Show(clean ? "Electron is uninstalled and your normal Windows taskbar is back." : "Electron is uninstalled, but a file was in use. After a restart you can delete this folder:\n" + Settings.Dir, "Electron");

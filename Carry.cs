@@ -7,6 +7,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 
 // A widget in the hand: follows the mouse anywhere on the screen, until it is dropped into the bar or let go outside it.
@@ -164,20 +166,32 @@ public partial class Dock
 
     // ---------- the preview leaves an icon and comes back to it ----------
     public IntPtr Handle { get { return hwnd; } }
+    public IntPtr Above { get { return preview.Handle; } }
     double BarScale { get { return bar.TranslatePoint(new Point(1, 0), fit).X - bar.TranslatePoint(new Point(0, 0), fit).X; } } // less than 1 when many apps made it shrink
     double OnBar(double x) { return (x - CentreOf(bar)) / BarScale + bar.ActualWidth / 2; }
     public double Sunk { get { return Math.Abs(shift.Y) + (1 - squeeze.ScaleY) * bar.ActualHeight * BarScale; } } // how far its free side is from its place, on the way out of the screen
     public double Rise(double x) { return liquid.Rise(OnBar(x)) * BarScale; } // how high the water stands there
     public void Tie(double x, double half, double much, double up) { liquid.Tie(OnBar(x), half, much); if (!S.Liquid) much = 0; liquid.Hold(much == 0 ? 0 : OnBar(x), S.IconSize * .8, much * up); } // also lets go when Liquid is turned off meanwhile
     public Color BarTint { get { return ((SolidColorBrush)liquid.Tint).Color; } }
-    public double BarLight(double own) { return liquid.Own ? own : light; } // a photo says nothing about what lies behind the bar
-    public void Cast(Blob g, double x, double y, double own) // the metal of the bar runs on into what hangs on it. x, y: the corner of its picture; own: how much further this has flowed
+    public double BarLight { get { return light; } } public bool Metal { get { return liquid.Metal; } }
+    public void Cast(Blob g, double x, double y, double foot, double own) // what hangs on the bar has its colour, and its metal runs on into it. x, y: the corner of its picture; foot: where it stands on the bar; own: how much further this has flowed
     {
-        g.Cast(S.Metal); if (S.Metal) g.Set(Blob.Flow, liquid.Flowed, CentreOf(bar) - liquid.Wide * BarScale / 2 - x, BarTop + (S.Position == "Top" ? -Sunk : Sunk) - y, own);
+        if (liquid.Glass == null) return; double edge = (liquid.ActualWidth - liquid.Wide) / 2; Point a = liquid.TranslatePoint(new Point(edge, 0), this), b = liquid.TranslatePoint(new Point(edge + 100, 0), this);
+        double k = (b.X - a.X) / 100; if (k <= 0) return; a.Offset(Left - x, Top - y); var m = (Point4D)liquid.Glass.GetValue(Pane.Map);
+        g.Cast(liquid.Metal); g.Beside(liquid.Glass); g.Set(Blob.Tint, BarTint); if (liquid.Metal) g.Set(Blob.Flow, liquid.Flowed, a.X, a.Y, own);
+        g.Set(Blob.Home, m.X / k, m.Y / k, m.Z - a.X * m.X / k, m.W - a.Y * m.Y / k); g.Set(Blob.Own, liquid.Murk, (foot - x - a.X) / k * m.X + m.Z, liquid.ActualHeight / 2 * m.Y + m.W, 0);
+    }
+    public Color Shown(double x) // the colour of the glass there
+    {
+        var c = BarTint; if (liquid.Glass == null || liquid.Metal) return Color.FromRgb(c.R, c.G, c.B);
+        var soft = (BitmapSource)((ImageBrush)liquid.Glass.GetValue(Pane.Soft)).ImageSource; var r = liquid.Back; double at = OnBar(x) + (liquid.Own ? -r.X : liquid.TranslatePoint(new Point(0, 0), this).X - r.X); var p = new byte[4];
+        soft.CopyPixels(new Int32Rect((int)(Goo.Clamp(at / r.Width) * (soft.PixelWidth - 1)), soft.PixelHeight / 2, 1, 1), p, 4, 0); double grey = .3 * p[2] + .59 * p[1] + .11 * p[0], a = c.A / 255.0; bool white = S.Style == "White";
+        Func<byte, byte, byte> mix = (v, t) => { double q = Goo.Clamp((grey + (v - grey) * 1.18) / 255); q = white ? 1 - (1 - q) * light : q * light; return (byte)(255 * Goo.Clamp(q + (t / 255.0 - q) * a + .048)); };
+        return Color.FromRgb(mix(p[2], c.R), mix(p[1], c.G), mix(p[0], c.B));
     }
     public void Wet(double x, double speed) { if (S.Liquid) liquid.Splash(OnBar(x), speed); }
     public event Action Moved { add { liquid.Moved += value; } remove { liquid.Moved -= value; } }
-    int unseen; public void Unseen(bool on) { unseen += on ? 1 : -1; if (unseen == (on ? 1 : 0)) Native.SetWindowDisplayAffinity(hwnd, on ? 0x11u : 0u); } // leaves the bar out of pictures of the screen, for a few milliseconds
+    int unseen; public void Unseen(bool on) { unseen += on ? 1 : -1; if (unseen != (on ? 1 : 0)) return; Native.SetWindowDisplayAffinity(hwnd, on ? 0x11u : 0u); Sparks.Unseen(on); } // leaves the bar out of pictures of the screen, for a few milliseconds
     public void BlobOut(AppItem a, bool on)
     {
         if (a.Tile == null || a.Tile.Parent == null || a.Pop == null) return;

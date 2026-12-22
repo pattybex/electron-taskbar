@@ -245,7 +245,7 @@ public class GlassPanel : Window
         bool animate = !closing && IsVisible && S.PanelFx != "Off" && SystemParameters.ClientAreaAnimation;
         closing = true;
         if (Keep) e.Cancel = true;
-        if (!animate) { if (Keep) Stow(); return; }
+        if (!animate || liquid && tint == null) { if (Keep) Stow(); return; } // tint: before its picture is there, nothing can be seen of it yet and nothing would move it out
         if (liquid) { e.Cancel = true; Drain(); return; }
         int me = ++turn; e.Cancel = true; IsHitTestVisible = false; Body.CacheMode = Flat(); double from = rest.X, t = 0, seen = Body.Opacity;
         Loop.Run(delegate(double dt)
@@ -267,7 +267,7 @@ public class GlassPanel : Window
     readonly bool liquid; readonly Grid all = new Grid(); readonly Surface water = new Surface(); readonly Swell swell = new Swell(); Blob glass; readonly MatrixTransform place = new MatrixTransform();
     const double Room = 46, Ball = 36; // around the panel, for its shadow and what splashes; size of the drop
     readonly Spring outward = new Spring(0), wide = new Spring(0), high = new Spring(0), puff = new Spring(0), mouseX = new Spring(0), mouseY = new Spring(0), near = new Spring(0);
-    double side, far, deep, stand, stir, snap, gulp = 9, light = 1, since, flow; int dir; bool home, spray, wet, clear; Rect drawn; IntPtr before; Brush tint; // side, far: room beside and beyond the panel; deep: the middle of the bar; stand: where the drop comes out of it; before: who had the focus; wet: on its way in or out; clear: it is all there
+    double side, far, deep, stand, stir, snap, gulp = 9, since, flow; int dir; bool home, spray, wet, clear; Rect drawn; IntPtr before; Brush tint; // side, far: room beside and beyond the panel; deep: the middle of the bar; stand: where the drop comes out of it; before: who had the focus; wet: on its way in or out; clear: it is all there
     static readonly Brush faint = Goo.Ice(new SolidColorBrush(Color.FromArgb(1, 0, 0, 0))); static readonly Pen rim = Goo.Ice(new Pen(Goo.Ice(new LinearGradientBrush(Color.FromArgb(0x78, 255, 255, 255), Color.FromArgb(0x24, 255, 255, 255), 90)), 1.2));
     void Fit(double left) // makes room for the panel, and around it for the water
     {
@@ -295,7 +295,7 @@ public class GlassPanel : Window
     {
         bool still = !SystemParameters.ClientAreaAnimation; turn++; int me = turn; bool back = closing && IsVisible; closing = false; IsHitTestVisible = true; since = 0;
         Fit(left); stand = side + Math.Max(Ball, Math.Min(across - Ball, foot - left)); x = (int)Math.Round((left - side) * dpi); y = (int)Math.Round((up - (dir > 0 ? far : Height - far - tall)) * dpi);
-        Left = left - side; Top = up - (dir > 0 ? far : Height - far - tall); new WindowInteropHelper(this).EnsureHandle(); Through(false); var last = Native.GetForegroundWindow(); if (last != hwnd) before = last;
+        Left = left - side; Top = up - (dir > 0 ? far : Height - far - tall); new WindowInteropHelper(this).EnsureHandle(); Through(false); var last = WinKey.Past(Native.GetForegroundWindow()); if (last != hwnd) before = last;
         if (!back)
         {
             foreach (var s in new[] { outward, wide, high, puff, near }) { s.X = s.To = 0; s.V = 0; } swell.Rest(); stir = 1; snap = 0; gulp = 9; spray = home = clear = false; outward.X = .17; outward.V = 5; outward.To = 1; Body.Opacity = 0; Body.CacheMode = Flat(); D.Wet(foot, 260);
@@ -305,6 +305,7 @@ public class GlassPanel : Window
         wet = true; near.To = 0; Show(); if (!back) Photograph(me); D.Front(); Native.TakeFocus(hwnd); Activate();
         if (back) Loop.Run(Flow);
     }
+    public static IEnumerable<IntPtr> Shown { get { return pools.Select(p => p.hwnd); } }
     static readonly List<GlassPanel> pools = new List<GlassPanel>(); // those there is something to see of
     async void Photograph(int me) // what will be behind it, without the bar and what else is on its way out
     {
@@ -314,13 +315,13 @@ public class GlassPanel : Window
         finally { D.Unseen(false); foreach (var q in hide) Native.SetWindowDisplayAffinity(q, 0); }
         if (me != turn || gone || !IsVisible) return;
         var c = Tone(S); c.A = seen == null || !Pane.Works ? (byte)235 : Math.Max((byte)105, c.A); tint = Goo.Ice(new SolidColorBrush(c));
-        if (seen != null && Pane.Works) { water.Dye(glass = new Blob()); light = seen.Dim(S.Style == "White"); glass.Behind(seen.Sharp, seen.Soft); glass.Set(Blob.Tint, c); glass.Set(Blob.Foot, D.BarTint); glass.Set(Blob.Hue, 0, 0, 0, 0); drawn = new Rect(); }
+        if (seen != null && Pane.Works) { water.Dye(glass = new Blob()); glass.Behind(seen.Sharp, seen.Soft); glass.Set(Blob.Hue, 0, 0, 0, 0); drawn = new Rect(); }
         if (!pools.Contains(this)) pools.Add(this);
         if (shown || Keep) Loop.Run(Flow); else ContentRendered += delegate { Loop.Run(Flow); }; // only once the content is there, so the first frames are not lost to building it
     }
     void Drain()
     {
-        turn++; closing = wet = true; home = clear = false; since = 0; near.To = 0; IsHitTestVisible = false; Through(true); if (glass != null || tint != null) Body.CacheMode = Flat();
+        turn++; closing = wet = true; home = clear = false; since = 0; near.To = 0; IsHitTestVisible = false; Through(true); if (Body.CacheMode == null && tint != null) Body.CacheMode = Flat();
         if (Native.GetForegroundWindow() == hwnd && before != hwnd && Native.IsWindowVisible(before)) Native.SetForegroundWindow(before); // what is typed now is meant for the app again
         if (high.X > .5) { double w = across, h = tall * high.X; swell.Lag(side + w / 2, far + tall, w, h, 10); swell.Push(-190, Math.PI / 2, .7); } gulp = -.3; Loop.Run(Flow);
     }
@@ -348,7 +349,7 @@ public class GlassPanel : Window
         if (closing) snap = Math.Max(0, snap - dt * 70); else if (stir < .25 && open > .97 && snap < 9) { if (snap == 0) { swell.Push(26, -Math.PI / 2, .5); D.Wet(Left + stand, -110); } snap = Math.Min(9, snap + dt * 50); busy = true; } // once it is full it lets go of the bar
         if (closing && !home && outward.X < .4) { home = true; swell.Splash(stand, sea, 1); D.Wet(Left + stand, -260); }
         if (closing && (outward.X < .16 && Math.Max(wide.X, high.X) < .1 && swell.Dry || since > 1.1 || still)) { Close(); return false; }
-        if (closing || !clear) { clear = !closing && open > .999 && wide.X == 1 && high.X == 1 && outward.X == 1; if (clear) { Body.CacheMode = null; Body.Opacity = 1; } } // the words are one picture while it moves, and sharp text again after
+        if (closing || !clear) { clear = !closing && open > .999 && wide.X == 1 && high.X == 1 && outward.X == 1; if (clear) Body.Opacity = 1; } // what is on it stays one picture: the water behind it moves with the mouse, and everything would be drawn again for each frame
         Shape(W, H, low, open, sunk);
         if (!busy && !closing && wet) { wet = false; Only(side - 12, far - 12, across + 24, tall + 16); }
         return busy || closing;
@@ -363,8 +364,8 @@ public class GlassPanel : Window
         if (glass != null)
         {
             glass.Set(Blob.Body, mid, low - h / 2, w / 2, h / 2); glass.Set(Blob.Neck, snap > 2.4 ? -9999 : leaves, snap > 2.4 ? -9999 : stand, deep - D.BarHeight / 2 + S.Gap - rise + sunk, half); glass.Set(Blob.Lie, (left - right) / 32, (rise - (left + right) / 2) / 256, gulp, full);
-            glass.Set(Blob.More, snap, mouseX.X, dir > 0 ? mouseY.X : Height - mouseY.X, near.X); glass.Set(Blob.Form, r, (closing && home ? 3 : Mix(4.5, 8, stir)) * .69, light, D.BarLight(light)); glass.Set(Blob.Look, S.Style == "White" ? 1 : 0, stir, round, 0);
-            D.Cast(glass, Left, Top + drawn.Y, flow); swell.Show(glass, mid, low, w, h, 0, round, 0);
+            glass.Set(Blob.More, snap, mouseX.X, dir > 0 ? mouseY.X : Height - mouseY.X, near.X); glass.Set(Blob.Form, r, (closing && home ? 3 : Mix(4.5, 8, stir)) * .69, D.BarLight, 0); glass.Set(Blob.Look, S.Style == "White" ? 1 : 0, stir, round, 0);
+            D.Cast(glass, Left, Top + drawn.Y, at, flow); swell.Show(glass, mid, low, w, h, 0, round, 0);
         }
         else water.Paint(dc => dc.DrawRoundedRectangle(tint, rim, new Rect(mid - w / 2, dir > 0 ? low - h : Height - low, w, h), r, r));
         if (clear) { place.Matrix = Matrix.Identity; return; }

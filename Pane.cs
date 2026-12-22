@@ -82,13 +82,14 @@ public class Drip : Lens
 // The drop an app's preview lives in (Blob.hlsl).
 public class Blob : Lens
 {
-    static readonly DependencyProperty Sharp = RegisterPixelShaderSamplerProperty("Sharp", typeof(Blob), 1, SamplingMode.Bilinear), Soft = RegisterPixelShaderSamplerProperty("Soft", typeof(Blob), 2, SamplingMode.Bilinear);
+    static readonly DependencyProperty Sharp = RegisterPixelShaderSamplerProperty("Sharp", typeof(Blob), 1, SamplingMode.Bilinear), Soft = RegisterPixelShaderSamplerProperty("Soft", typeof(Blob), 2, SamplingMode.Bilinear), Near = RegisterPixelShaderSamplerProperty("Near", typeof(Blob), 3, SamplingMode.Bilinear), Haze = RegisterPixelShaderSamplerProperty("Haze", typeof(Blob), 4, SamplingMode.Bilinear);
     public static readonly DependencyProperty Size = Pane.Number("Size", typeof(Blob), 0), Map = Pane.Number("Map", typeof(Blob), 1), Body = Pane.Number("Body", typeof(Blob), 2), Neck = Pane.Number("Neck", typeof(Blob), 3), Form = Pane.Number("Form", typeof(Blob), 4),
-        Tint = Pane.Number("Tint", typeof(Blob), 5), Foot = Pane.Number("Foot", typeof(Blob), 6), Hue = Pane.Number("Hue", typeof(Blob), 7), Look = Pane.Number("Look", typeof(Blob), 8), Lie = Pane.Number("Lie", typeof(Blob), 9), Swing = Pane.Number("Swing", typeof(Blob), 10), Turn = Pane.Number("Turn", typeof(Blob), 11),
-        X1 = Pane.Number("X1", typeof(Blob), 12), Y1 = Pane.Number("Y1", typeof(Blob), 13), R1 = Pane.Number("R1", typeof(Blob), 14), X2 = Pane.Number("X2", typeof(Blob), 15), Y2 = Pane.Number("Y2", typeof(Blob), 16), R2 = Pane.Number("R2", typeof(Blob), 17), More = Pane.Number("More", typeof(Blob), 18), Flow = Pane.Number("Flow", typeof(Blob), 19);
-    public Blob() { PixelShader = Pane.Drop; foreach (var p in new[] { Sharp, Soft, Size, Map, Body, Neck, Form, Tint, Foot, Hue, Look, Lie, Swing, Turn, X1, Y1, R1, X2, Y2, R2, More, Flow }) UpdateShaderValue(p); }
+        Tint = Pane.Number("Tint", typeof(Blob), 5), Hue = Pane.Number("Hue", typeof(Blob), 7), Look = Pane.Number("Look", typeof(Blob), 8), Lie = Pane.Number("Lie", typeof(Blob), 9), Swing = Pane.Number("Swing", typeof(Blob), 10), Turn = Pane.Number("Turn", typeof(Blob), 11),
+        X1 = Pane.Number("X1", typeof(Blob), 12), Y1 = Pane.Number("Y1", typeof(Blob), 13), R1 = Pane.Number("R1", typeof(Blob), 14), X2 = Pane.Number("X2", typeof(Blob), 15), Y2 = Pane.Number("Y2", typeof(Blob), 16), R2 = Pane.Number("R2", typeof(Blob), 17), More = Pane.Number("More", typeof(Blob), 18), Flow = Pane.Number("Flow", typeof(Blob), 19), Home = Pane.Number("Home", typeof(Blob), 20), Own = Pane.Number("Own", typeof(Blob), 21);
+    public Blob() { PixelShader = Pane.Drop; foreach (var p in new[] { Sharp, Soft, Near, Haze, Size, Map, Body, Neck, Form, Tint, Hue, Look, Lie, Swing, Turn, X1, Y1, R1, X2, Y2, R2, More, Flow, Home, Own }) UpdateShaderValue(p); }
     public void Cast(bool metal) { Use(metal ? Pane.SteelDrop : Pane.Drop); }
     public void Behind(BitmapSource sharp, BitmapSource soft) { SetValue(Sharp, Goo.Ice(new ImageBrush(sharp))); SetValue(Soft, Goo.Ice(new ImageBrush(soft))); }
+    public void Beside(Pane bar) { SetValue(Near, bar.GetValue(Pane.Sharp)); SetValue(Haze, bar.GetValue(Pane.Soft)); } // the bar it belongs to
     public void Set(DependencyProperty p, double x, double y, double z, double w) { SetValue(p, new Point4D(x, y, z, w)); }
     public void Set(DependencyProperty p, Color c) { Set(p, c.R / 255.0, c.G / 255.0, c.B / 255.0, c.A / 255.0); }
 }
