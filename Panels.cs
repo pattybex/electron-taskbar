@@ -23,7 +23,7 @@ using Path = System.IO.Path;
 // Liquid glass from a still picture: blur the middle, bend the picture at the rim like a lens, light the edge.
 public static class Glass
 {
-    static void Box(byte[] a, byte[] tmp, int w, int h, int r)
+    public static void Box(byte[] a, byte[] tmp, int w, int h, int r)
     {
         for (int pass = 0; pass < 2; pass++)
         {
@@ -77,20 +77,26 @@ public static class Glass
         b.Freeze();
         return b;
     }
-    public static BitmapSource Soft(int x, int y, int w, int h) // the screen, small and blurred
+    public static BitmapSource Soft(System.Drawing.Bitmap full, int blur)
     {
-        int sw = Math.Max(2, w / 4), sh = Math.Max(2, h / 4);
-        using (var full = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+        int w = full.Width, h = full.Height, sw = Math.Max(2, w / 4), sh = Math.Max(2, h / 4);
         using (var b = new System.Drawing.Bitmap(sw, sh, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
         {
-            using (var g = System.Drawing.Graphics.FromImage(full)) g.CopyFromScreen(x, y, 0, 0, full.Size);
             using (var g = System.Drawing.Graphics.FromImage(b)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear; g.DrawImage(full, 0, 0, sw, sh); }
             var d = b.LockBits(new System.Drawing.Rectangle(0, 0, sw, sh), System.Drawing.Imaging.ImageLockMode.ReadOnly, b.PixelFormat);
             var px = new byte[sw * sh * 4]; System.Runtime.InteropServices.Marshal.Copy(d.Scan0, px, 0, px.Length); b.UnlockBits(d);
-            Box(px, new byte[px.Length], sw, sh, 5);
+            Box(px, new byte[px.Length], sw, sh, blur);
             var s = BitmapSource.Create(sw, sh, 96, 96, PixelFormats.Bgr32, null, px, sw * 4); s.Freeze();
             return s;
         }
+    }
+    public static BitmapSource Blurred(BitmapSource s) // small, and soft
+    {
+        int w = s.PixelWidth, h = s.PixelHeight, sw = Math.Max(2, w / 4), sh = Math.Max(2, h / 4), n = 0; var px = new byte[w * h * 4]; var o = new byte[sw * sh * 4]; s.CopyPixels(px, w * 4, 0);
+        for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++, n += 4) for (int c = 0; c < 3; c++)
+        { int a = Math.Min(h - 3, y * 4) * w * 4 + Math.Min(w - 3, x * 4) * 4 + c, b = a + w * 8; if (w > 8 && h > 8) o[n + c] = (byte)((px[a] + px[a + 8] + px[b] + px[b + 8]) / 4); }
+        Box(o, new byte[o.Length], sw, sh, 3);
+        var r = BitmapSource.Create(sw, sh, 96, 96, PixelFormats.Bgr32, null, o, sw * 4); r.Freeze(); return r;
     }
     public static BitmapSource Picture(int x, int y, int w, int h) // the screen as it is now, in one copy
     {
@@ -105,6 +111,35 @@ public static class Glass
     }
 }
 
+// What lies behind the bar: as it is, very blurred, and how bright it is.
+public class Backdrop
+{
+    public readonly BitmapSource Sharp, Soft; public readonly long Sum; readonly double mean, high;
+    static byte[] spare; // kept for the next picture: megabytes of rubbish each time would make the animations stop for breath
+    public static Backdrop Screen(int x, int y, int w, int h, int blur)
+    {
+        var b = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        using (var g = System.Drawing.Graphics.FromImage(b)) g.CopyFromScreen(x, y, 0, 0, b.Size);
+        return new Backdrop(b, blur);
+    }
+    public Backdrop(System.Drawing.Bitmap from, int blur)
+    {
+        int w = from.Width, h = from.Height;
+        using (var b = from)
+        {
+            Soft = Glass.Soft(b, 3);
+            var d = b.LockBits(new System.Drawing.Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadOnly, b.PixelFormat);
+            int size = w * h * 4; var px = System.Threading.Interlocked.Exchange(ref spare, null); if (px == null || px.Length < size) px = new byte[size]; System.Runtime.InteropServices.Marshal.Copy(d.Scan0, px, 0, size); b.UnlockBits(d);
+            var many = new int[256]; int n = 0;
+            for (int i = 0; i < size; i += 4 * 7) { int l = (px[i] * 11 + px[i + 1] * 59 + px[i + 2] * 30) / 100; many[l]++; n++; mean += l; Sum = Sum * 31 + px[i] + px[i + 1] * 256 + px[i + 2] * 65536; }
+            mean /= n * 255.0; int top = 255, left = n / 10; while (top > 0 && (left -= many[top]) > 0) top--; high = top / 255.0; // a tenth is brighter than this
+            if (blur >= 1) Glass.Box(px, new byte[size], w, h, blur);
+            Sharp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, w * 4); Sharp.Freeze(); spare = px;
+        }
+    }
+    public double Dim(bool white) { return white ? Math.Min(1, .3 / Math.Max(.01, 1 - mean)) : Math.Min(1, Math.Min(.4 / Math.Max(.01, mean), .5 / Math.Max(.01, high))); } // white words must stay readable over a white page
+}
+
 public class GlassPanel : Window
 {
     protected readonly Settings S;
@@ -113,7 +148,7 @@ public class GlassPanel : Window
     public bool Hold; // keep open while a drag or a file dialog has the focus
     public bool Keep; public Action Gone; // Keep: put away instead of closed, so it is there at once the next time. Gone: out of sight
     public bool Leaving { get { return closing; } }
-    bool closing, gone, drawn; int turn; IntPtr hwnd; double dpi = 1, age; int x, y; Vector way; // way: where it comes from
+    bool closing, gone, drawn, blink; int turn; IntPtr hwnd; double dpi = 1, age; int x, y; Vector way; // way: where it comes from
     readonly Spring rest = new Spring(1) { To = 0 }; // 1 at the start, 0 in place
 
     public GlassPanel(Dock d, Settings s, string title, double w, double h)
@@ -179,9 +214,9 @@ public class GlassPanel : Window
         if (closing) return false;
         bool busy = false;
         for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = S.PanelFx == "Spring" ? rest.Step(dt / n, 260, 20) : rest.Step(dt / n, 700, 51);
-        age += dt; Body.Opacity = Math.Max(Body.Opacity, Goo.Smooth(age / .11)); At(rest.X);
+        age += dt; blink = !blink; Body.Opacity = Math.Max(Body.Opacity, Goo.Smooth(age / .11)) - (busy && blink ? .0005 : 0); At(rest.X); // blink: WPF naps for 16 ms after a frame in which nothing changed, and does not see that the window moves
         if (busy || age < .11) return true;
-        Body.CacheMode = null; return false;
+        Body.Opacity = 1; Body.CacheMode = null; return false;
     }
     void Sink(object o, System.ComponentModel.CancelEventArgs e) // back behind the bar, then really close
     {

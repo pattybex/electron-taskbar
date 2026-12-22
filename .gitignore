@@ -4,3 +4,4 @@ settings.json*
 pins/
 taskbar.orig
 error.log
+*.ps

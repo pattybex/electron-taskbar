@@ -164,6 +164,14 @@ public partial class Dock
 
     // ---------- the preview leaves an icon and comes back to it ----------
     public IntPtr Handle { get { return hwnd; } }
+    double BarScale { get { return bar.TranslatePoint(new Point(1, 0), fit).X - bar.TranslatePoint(new Point(0, 0), fit).X; } } // less than 1 when many apps made it shrink
+    double OnBar(double x) { return (x - CentreOf(bar)) / BarScale + bar.ActualWidth / 2; }
+    public double Rise(double x) { return liquid.Rise(OnBar(x)) * BarScale; } // how high the water stands there
+    public void Tie(double x, double half, double much, double up) { liquid.Tie(OnBar(x), half, much); if (S.Liquid) liquid.Hold(much == 0 ? 0 : OnBar(x), S.IconSize * .8, much * up); }
+    public Color BarTint { get { return ((SolidColorBrush)liquid.Tint).Color; } }
+    public double BarLight(double own) { return liquid.Own ? own : light; } // a photo says nothing about what lies behind the bar
+    public event Action Moved { add { liquid.Moved += value; } remove { liquid.Moved -= value; } }
+    int unseen; public void Unseen(bool on) { unseen += on ? 1 : -1; if (unseen == (on ? 1 : 0)) Native.SetWindowDisplayAffinity(hwnd, on ? 0x11u : 0u); } // leaves the bar out of pictures of the screen, for a few milliseconds
     public void BlobOut(AppItem a, bool on)
     {
         if (a.Tile == null || a.Tile.Parent == null || a.Pop == null) return;

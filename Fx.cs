@@ -94,14 +94,66 @@ public class Pop
     }
 }
 
+// Has a new window really drawn what is in it? Many apps show an empty one first and fill it in later.
+// Fed with small pictures of the window, it waits until there is something in it that no longer changes.
+public class Painted
+{
+    int[] was; double first = -1, calm, full = -1;
+    public bool Feed(double t, int[] now) // rows of colours, from the top left
+    {
+        if (first < 0) first = t;
+        if (was == null || now.Where((c, i) => Far(c, was[i])).Count() > now.Length * .03) calm = t;
+        was = now;
+        bool body = Something(now, now.Length / 5), bar = body || Something(now, 0); // below the tool bars, or only in them
+        full = !body ? -1 : full < 0 ? t : full;
+        return t - calm >= (body ? .15 : bar ? 1 : 1.8) || body && t - full > 1.2; // some apps really are empty, others never stand still
+    }
+    static bool Something(int[] px, int from) // more than one plain colour?
+    {
+        var rest = px.Skip(from).ToArray(); int main = rest.GroupBy(c => c & 0xF0F0F0).OrderByDescending(g => g.Count()).First().First();
+        return rest.Count(c => Far(c, main)) > rest.Length * .025;
+    }
+    static bool Far(int a, int b) { return Math.Abs((a & 255) - (b & 255)) + Math.Abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.Abs((a >> 16 & 255) - (b >> 16 & 255)) > 24; }
+
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint how);
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool GetClientRect(IntPtr h, out Native.RECT r);
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool ClientToScreen(IntPtr h, ref Native.POINT p);
+    public static int[] Picture(IntPtr h) // can take as long as the app is busy, so never on our own thread
+    {
+        const int across = 48, down = 27; Native.RECT r, c; var o = new Native.POINT(); if (!Native.GetWindowRect(h, out r) || !GetClientRect(h, out c) || !ClientToScreen(h, ref o)) return null;
+        int w = r.R - r.L, tall = r.B - r.T, x = o.X - r.L, y = o.Y - r.T; if (c.R < across || c.B < down || x < 0 || y < 0 || x + c.R > w || y + c.B > tall) return null; // c: what is inside the title bar and the border
+        using (var b = new System.Drawing.Bitmap(w, tall, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+        {
+            bool ok; using (var g = System.Drawing.Graphics.FromImage(b)) { var dc = g.GetHdc(); ok = PrintWindow(h, dc, 2); g.ReleaseHdc(dc); }
+            if (!ok) return null;
+            var d = b.LockBits(new System.Drawing.Rectangle(0, 0, w, tall), System.Drawing.Imaging.ImageLockMode.ReadOnly, b.PixelFormat); var px = new int[across * down];
+            for (int i = 0; i < px.Length; i++) px[i] = System.Runtime.InteropServices.Marshal.ReadInt32(d.Scan0, (y + (int)((i / across + .5) / down * c.B)) * d.Stride + (x + (int)((i % across + .5) / across * c.R)) * 4) & 0xFFFFFF;
+            b.UnlockBits(d); return px;
+        }
+    }
+}
+
 // Launch animation: a drop of water leaves the dock and rises. The app's window is kept out of sight
 // behind a picture of the screen as it was, until the drop grows and opens onto it. Nothing is done
 // to the app's window itself, so a crash here can never leave it hidden.
-public class Fx : Window
+public class Fx
 {
     static Fx current;
     class Bubble { public double X, Y, VX, VY, R, Age, Life; }
-    readonly Surface view = new Surface();
+    // One window for every launch, hidden in between: making a new one each time held up the click for some 30 ms.
+    static Window stage; readonly double Width, Height;
+    public static bool Cold { get { return stage == null; } }
+    public static void Ready() // makes it ahead of time
+    {
+        if (stage != null) return;
+        // A normal window with a see-through backing: the graphics card composes it. AllowsTransparency
+        // would copy the whole screen through the CPU on every frame.
+        stage = new Window { WindowStyle = WindowStyle.None, Background = Brushes.Transparent, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, ShowActivated = false, IsHitTestVisible = false, Title = "Electron launch", Left = -32000, Top = 0, Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight };
+        stage.SourceInitialized += delegate { var h = new WindowInteropHelper(stage).Handle; HwndSource.FromHwnd(h).CompositionTarget.BackgroundColor = Colors.Transparent; Native.SeeThrough(h, true); };
+        stage.Show(); stage.Dispatcher.BeginInvoke((Action)delegate { if (current == null && stage != null) stage.Hide(); }, DispatcherPriority.ApplicationIdle);
+    }
+    public static void Rest() { if (stage == null || current != null) return; stage.Close(); stage = null; } // hands its memory back
+    readonly Surface view = new Surface(), top = new Surface(); Drip water; Rect area; readonly Color tint; // top: what floats in the water; area: the part of the screen that is drawn
     readonly Random rnd = new Random();
     readonly List<Bubble> bubbles = new List<Bubble>();
     readonly ImageSource icon; readonly ImageBrush behind, lens; readonly ScaleTransform zoom = new ScaleTransform(1.22, 1.22);
@@ -110,10 +162,12 @@ public class Fx : Window
     readonly double dpi; readonly Rect work;
     readonly HashSet<IntPtr> before; readonly IntPtr fgBefore;
     readonly Native.WinEvent heard; readonly IntPtr hook1, hook2; // the delegate must stay referenced while hooked
-    const double Size = 64, GiveUp = 5;
-    readonly string kind; readonly Point start; // kind: Water drop, Zoom, Ripple or Grow
+    const double Size = 64, GiveUp = 8, Thin = 1.1;
+    readonly string kind; readonly Point start; // kind: Water drop, Line, Zoom, Ripple or Grow
+    readonly double side, root; // Line: which way is away from the bar, and where the line stands on the icon
     IntPtr me, thumb; Preview.SIZE full; // Grow: a live picture of the new window, drawn by Windows itself
     double t, dir = -Math.PI / 2, spawn, fade; bool look = true, gone; IntPtr win; Rect target;
+    Painted paint; bool ready, peeking, splash; double found, next, pulse = .7, opened = -1, gave = -1; // ready: the app has filled its window; opened, gave: when the drop opened, or gave up
 
     public static Color Colour(BitmapSource s) // the icon's most colourful average
     {
@@ -147,24 +201,22 @@ public class Fx : Window
         if (current != null) current.Close();
         var f = current = new Fx(source, p, size, dpi, shot, style, on);
         f.Show();
-        Loop.Run(delegate(double dt) { try { return f.Step(dt); } catch { f.Close(); throw; } }); // must never stay behind on the screen
+                Loop.Run(delegate(double dt) { try { return f.Step(dt); } catch { f.Close(); throw; } }); // must never stay behind on the screen
+        if (f.water != null) { var b = await System.Threading.Tasks.Task.Run(() => Glass.Blurred(shot)); if (!f.gone) f.soft.ImageSource = b; } // the drop can set off without it
     }
 
     Fx(ImageSource s, Point from, double size, double scale, BitmapSource shot, string style, Rect on)
     {
         kind = style; origin = (Vector)on.TopLeft; start = from - origin; // everything in here is measured from the corner of its screen
-        // A normal window with a see-through backing: the graphics card composes it. AllowsTransparency
-        // would copy the whole screen through the CPU on every frame.
-        WindowStyle = WindowStyle.None; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
-        ShowInTaskbar = false; Topmost = true; ShowActivated = false; IsHitTestVisible = false; Title = "Electron launch";
-        Left = on.X; Top = on.Y; Width = on.Width; Height = on.Height;
+        place = on; Width = on.Width; Height = on.Height;
         icon = s; dpi = scale; var wa = System.Windows.Forms.Screen.GetWorkingArea(new System.Drawing.Point((int)((on.X + on.Width / 2) * dpi), (int)((on.Y + on.Height / 2) * dpi))); work = new Rect(wa.X / dpi - on.X, wa.Y / dpi - on.Y, wa.Width / dpi, wa.Height / dpi);
         x = new Spring(start.X) { To = Width / 2 + (start.X - Width / 2) * .12 }; y = new Spring(start.Y) { To = Height * .46 };
         a = new Spring(size * .55) { To = Size }; b = new Spring(size * .55) { To = Size };
         if (kind == "Water drop") wob.V = .9;
+        else if (kind == "Line") { side = start.Y > Height / 2 ? -1 : 1; root = start.Y + side * size * .55; x.To = start.X; a.X = a.To = Thin; b.X = 0; b.To = Height * .13; y.X = y.To = root; }
         else { x.To = start.X; y.To = start.Y + (kind == "Ripple" ? 0 : start.Y > Height / 2 ? -70 : 70); a.To = b.To = kind == "Ripple" ? size * .8 : 34; }
         rest = a.To;
-        var c = Colour(s as BitmapSource);
+        var c = tint = Colour(s as BitmapSource);
         var full = new Rect(0, 0, Width, Height);
         behind = new ImageBrush(shot) { ViewportUnits = BrushMappingMode.Absolute, Viewport = full };
         lens = new ImageBrush(shot) { ViewportUnits = BrushMappingMode.Absolute, Viewport = full, Transform = zoom };
@@ -173,22 +225,30 @@ public class Fx : Window
         rim = Goo.Ice(new Pen(new LinearGradientBrush(new GradientStopCollection { new GradientStop(Colors.White, 0), new GradientStop(tone(110), .5), new GradientStop(Color.FromArgb(220, 255, 255, 255), 1) }, 60), 2.4));
         glow = Goo.Ice(new Pen(new SolidColorBrush(tone(60)), 12));
         before = new HashSet<IntPtr>(Native.Windows().Select(w => w.H)); fgBefore = Native.GetForegroundWindow();
-        Content = view;
-        SourceInitialized += delegate
+        if (kind != "Grow" && Pane.Works)
         {
-            var h = me = new WindowInteropHelper(this).Handle;
-            HwndSource.FromHwnd(h).CompositionTarget.BackgroundColor = Colors.Transparent;
-            Native.SeeThrough(h, true);
-        };
+            soft = new ImageBrush(shot); water = new Drip(Goo.Ice(new ImageBrush(shot)), soft); view.Dye(water);
+            water.Set(Drip.Hue, c.R / 255.0, c.G / 255.0, c.B / 255.0, 1); water.Set(Drip.View, Width, Height, 0, 0);
+        }
         heard = delegate(IntPtr k, uint e, IntPtr h, int obj, int child, uint th, uint tm) { if (obj == 0) look = true; };
         hook1 = Native.SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, heard, 0, 0, 2); // a window appeared (not our own)
         hook2 = Native.SetWinEventHook(3, 3, IntPtr.Zero, heard, 0, 0, 2); // another window came to the front
-        Closed += delegate
-        {
-            gone = true; if (thumb != IntPtr.Zero) Preview.DwmUnregisterThumbnail(thumb); Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
-            behind.ImageSource = lens.ImageSource = null; Content = null;
-            if (current == this) current = null;
-        };
+    }
+    readonly Rect place; readonly ImageBrush soft;
+    void Show()
+    {
+        Ready(); me = new WindowInteropHelper(stage).Handle;
+        stage.Left = place.X; stage.Top = place.Y; stage.Width = Width; stage.Height = Height;
+        stage.Content = new Grid { Children = { view, top } }; stage.Show();
+        Native.SetWindowPos(me, (IntPtr)(-1), 0, 0, 0, 0, 0x13); // in front of whatever has come up since the last time
+    }
+    void Close()
+    {
+        if (gone) return;
+        gone = true; if (thumb != IntPtr.Zero) Preview.DwmUnregisterThumbnail(thumb); Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
+        behind.ImageSource = lens.ImageSource = null; view.Dye(null); view.Paint(dc => { }); top.Paint(dc => { });
+        if (current == this) current = null;
+        if (me != IntPtr.Zero) stage.Dispatcher.BeginInvoke((Action)delegate { if (current != null || stage == null) return; stage.Content = null; stage.Hide(); }, DispatcherPriority.ContextIdle); // once nothing is left on it, so the next time does not begin with this picture
     }
 
     // The first use compiles all of this, which would show as a hitch; done once, unseen, at startup.
@@ -197,9 +257,10 @@ public class Fx : Window
         var dot = BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgr32, null, new byte[16 * 16 * 4], 64);
         var f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Water drop", new Rect(0, 0, 800, 600));
         for (int i = 0; i < 3; i++) f.Step(.016);
-        f.win = Native.FindWindow("Progman", null); f.t = 1; f.Step(.016);
+        f.win = Native.FindWindow("Progman", null); f.paint = new Painted(); f.Step(.016); f.paint.Feed(0, new int[1296]); f.t = 1; f.ready = true; f.Step(.016);
         f.Close();
-        f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Grow", new Rect(0, 0, 800, 600)); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.Step(.016); f.Close();
+        f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Line", new Rect(0, 0, 800, 600)); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = true; f.Step(.016); f.Close();
+        f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Grow", new Rect(0, 0, 800, 600)); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.ready = true; f.Step(.016); f.Close();
     }
     readonly Vector origin; double rest; // size of the drop while it waits
     void Blow(double cx, double cy, double w, double h, int n, double speed)
@@ -216,16 +277,27 @@ public class Fx : Window
     {
         if (gone) return false;
         t += dt;
-        if (win == IntPtr.Zero && look) { look = false; Look(); }
+        if (opened < 0 && gave < 0)
+        {
+            if (win != IntPtr.Zero && !Native.IsWindowVisible(win)) { win = IntPtr.Zero; look = true; idle = 0; } // that was only a loading screen
+            if (look) { look = false; Look(); }
+            if (win == IntPtr.Zero) idle += dt; else if (t - found > (splash ? 4 : 6)) ready = true; else if (!peeking && t >= next) Peek(win);
+        }
         Native.RECT r;
         if (win != IntPtr.Zero && (kind == "Grow" ? Native.Frame(win, out r) : Native.GetWindowRect(win, out r)) && r.R - r.L > 60 && !Native.IsIconic(win)) target = new Rect(r.L / dpi - origin.X, r.T / dpi - origin.Y, (r.R - r.L) / dpi, (r.B - r.T) / dpi); // follows a window that is still settling
-        if (win != IntPtr.Zero && !new Rect(0, 0, Width, Height).Contains(target.X + target.Width / 2, target.Y + target.Height / 2)) { win = IntPtr.Zero; t = Math.Max(t, GiveUp + .01); } // it opened on another screen
+        if (win != IntPtr.Zero && !new Rect(0, 0, Width, Height).Contains(target.X + target.Width / 2, target.Y + target.Height / 2)) { win = IntPtr.Zero; if (gave < 0) gave = t; } // it opened on another screen
 
-        bool drop = kind == "Water drop", grow = kind == "Grow", open = win != IntPtr.Zero && t > (drop ? .24 : .1), give = win == IntPtr.Zero && t > GiveUp;
+        bool drop = kind == "Water drop", grow = kind == "Grow", line = kind == "Line", open = gave < 0 && (opened >= 0 || win != IntPtr.Zero && ready && t > (drop ? .24 : line ? .2 : .1)), give = gave >= 0 || !open && idle > GiveUp;
+        if (open && opened < 0) opened = t; if (give && gave < 0) gave = t;
         if (open)
         {
             if (a.To == rest) { if (drop) wob.V += 1.1; Blow(x.X, y.X, a.X, b.X, 12, 220); }
             if (kind == "Ripple") a.To = b.To = 1.06 * new[] { target.TopLeft, target.TopRight, target.BottomLeft, target.BottomRight }.Max(c => (c - start).Length);
+            else if (line) // up to the full height first, then to both sides at once
+            {
+                y.To = target.Y + target.Height / 2; b.To = target.Height / 2 * 1.03;
+                if (b.X > b.To * .8) { x.To = target.X + target.Width / 2; a.To = target.Width / 2 * 1.05; }
+            }
             else
             {
                 x.To = target.X + target.Width / 2; y.To = target.Y + target.Height / 2;
@@ -236,28 +308,68 @@ public class Fx : Window
         int n = Loop.Steps(dt); double h = dt / n;
         for (int i = 0; i < n; i++)
         {
+            if (line)
+            {
+                a.Step(h, 150, 24.5); x.Step(h, 150, 24.5); // alike, so each side goes straight from the icon to the edge of the window
+                if (open) { b.Step(h, 420, 41); y.Step(h, 420, 41); } else { b.Step(h, give ? 420 : 150, give ? 41 : 24.5); y.X = root + side * b.X; y.V = side * b.V; }
+                continue;
+            }
             if (grow && open) { x.Step(h, 230, 30.5); y.Step(h, 230, 30.5); a.Step(h, 230, 30.5); b.Step(h, 230, 30.5); continue; } // all alike and without a bounce: one even movement
             x.Step(h, open ? 120 : 75, open ? 22 : 16); y.Step(h, open ? 120 : 75, open ? 22 : 16);
             a.Step(h, open ? 115 : 130, open ? 21 : 20); b.Step(h, open ? drop ? 88 : 115 : 130, open ? drop ? 18.5 : 21 : 20); // a drop is wide first, as poured water is
             stretch.Step(h, 220, 24); wob.Step(h, 150, 8); tail.Step(h, 80, 16);
         }
-        double speed = Math.Sqrt(x.V * x.V + y.V * y.V), g = open ? Goo.Clamp((a.X - rest) / Math.Max(1, a.To - rest)) : 0, g2 = open ? Goo.Clamp((b.X - rest) / Math.Max(1, b.To - rest)) : 0;
+        double speed = Math.Sqrt(x.V * x.V + y.V * y.V), g = open && (!line || a.To != rest) ? Goo.Clamp((a.X - rest) / Math.Max(1, a.To - rest)) : 0, g2 = open ? Goo.Clamp((b.X - rest) / Math.Max(1, b.To - rest)) : 0;
         if (speed > 60) dir = Math.Atan2(y.V, x.V);
         stretch.To = open || !drop ? 0 : Math.Min(.16, speed * .00013); tail.To = open || !drop ? 0 : Math.Min(.6, speed * .00045);
+        if (drop && !open && !give && (pulse -= dt) < 0) { pulse = 1.1; wob.Push(.55); } // a slow heartbeat while the app is loading
         if (!open && !give && (spawn -= dt) < 0) { spawn = speed > 300 ? .022 : .16; Blow(x.X - Math.Cos(dir) * a.X, y.X - Math.Sin(dir) * a.X, 16, 16, 1, 40); }
         if (grow && open) { Live(g); if (Math.Min(g, g2) > .9985) fade = 1; } // it now lies exactly on the real window
         else if (open && Math.Min(g, g2) > .92) fade += dt / .12;
-        if (fade >= 1 || t > GiveUp + 3 || (give && a.X < 2 && bubbles.Count == 0)) { Close(); return false; }
+        if (fade >= 1 || t - Math.Max(opened, gave) > 3 && (open || give) || (give && (line ? b.X : a.X) < 2 && bubbles.Count == 0)) { Close(); return false; }
 
         foreach (var q in bubbles.ToArray())
         {
             q.Age += dt; if (q.Age > q.Life) { bubbles.Remove(q); continue; }
             q.VX *= 1 - 3 * dt; q.VY = q.VY * (1 - 2 * dt) - 260 * dt; q.X += (q.VX + Math.Sin(q.Age * 11 + q.R) * 22) * dt; q.Y += q.VY * dt; // up, like air in water
         }
-        view.Paint(dc => Draw(dc, g, g2));
+        if (water == null) { view.Paint(dc => Draw(dc, g, g2)); return true; }
+        Shine(Math.Min(g, g2)); double clear = 1 - Goo.Smooth(Math.Min(g, g2) * (kind == "Ripple" ? 5 : 2.1));
+        top.Paint(dc => { dc.PushOpacity(1 - Goo.Clamp(fade)); if (clear > .01 && !line) { dc.PushOpacity(clear); Icon(dc); dc.Pop(); } Bubbles(dc); dc.Pop(); });
         return true;
     }
 
+    void Shine(double m) // the same shape as in Draw, for the graphics card; m: how far it has opened
+    {
+        bool all = win != IntPtr.Zero || opened >= 0; double reach = Math.Max(a.X, b.X) * (kind == "Line" ? 1.1 : 2) + (kind == "Line" ? 110 : 60); // until there is a window to hide, only the drop itself is drawn
+        var now = all ? new Rect(0, 0, Width, Height) : new Rect(Math.Floor(x.X) - Math.Ceiling(reach), Math.Floor(y.X) - Math.Ceiling(reach), 2 * Math.Ceiling(reach), 2 * Math.Ceiling(reach));
+        if (now != area) { area = now; view.Paint(dc => dc.DrawRectangle(nothing, null, now)); water.Set(Drip.Area, now.X, now.Y, now.Width, now.Height); }
+        double calm = kind == "Water drop" ? 1 - .72 * m : 0, s3 = wob.X * .16;
+        water.Set(Drip.Drop, x.X, y.X, Math.Max(.5, a.X), Math.Max(.5, b.X));
+        water.Set(Drip.Form, kind == "Zoom" ? 4.5 + 8.5 * m : kind == "Ripple" ? 2 : 2 + 11 * m * m, 1 - Goo.Smooth(m * (kind == "Ripple" ? 5 : 2.1)), 1 - Goo.Smooth((m - .55) / .45), 1 - Goo.Clamp(fade));
+        water.Set(Drip.Sway, calm * stretch.X, calm * s3, calm * (.022 + s3 * .5), calm * .016);
+        if (kind == "Line")
+        {
+            double run = t % 1.1 / 1.1, thin = 1 - Goo.Smooth((a.X - Thin) / 70); // a spark climbs the line while the app is loading
+            water.Set(Drip.Form, -Math.Min(Math.Min(a.X, Math.Max(.5, b.X)), 10), thin, 1 - Goo.Smooth((m - .72) / .28), 1 - Goo.Clamp(fade));
+            water.Set(Drip.Sway, side * b.X * (2.4 * run - 1.2), 1.6 * thin, 0, 0);
+            water.Set(Drip.Hue, tint.R / 255.0, tint.G / 255.0, tint.B / 255.0, Goo.Smooth(t / .12) * (1 - Goo.Smooth((m - .5) / .5)));
+        }
+        water.Set(Drip.Phase, -2 * dir, t * 5 % (2 * Math.PI), -t * 3.4 % (2 * Math.PI), t * 2.3 % (2 * Math.PI) - Math.PI / 2);
+        water.Set(Drip.Tail, Math.Cos(dir), Math.Sin(dir), tail.X, dpi);
+        var hide = target; hide.Inflate(14, 14); hide.Intersect(work); // a little wider: the window's shadow
+        if (win == IntPtr.Zero || hide.IsEmpty) water.Set(Drip.Hide, 0, 0, 0, 0); else water.Set(Drip.Hide, hide.Left, hide.Top, hide.Right, hide.Bottom);
+    }
+    static readonly Brush nothing = Goo.Ice(new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)));
+    void Icon(DrawingContext dc) { double p = Math.Min(a.X * .74, 190) * (1 + wob.X * .1); dc.DrawImage(icon, new Rect(x.X - p / 2, y.X - p / 2 + Math.Sin(t * 3.2) * 2, p, p)); }
+    void Bubbles(DrawingContext dc)
+    {
+        foreach (var q in bubbles)
+        {
+            double k = 1 - q.Age / q.Life, r = q.R * Math.Min(1, q.Age * 14 + .2);
+            dc.PushOpacity(k); dc.DrawEllipse(faint, bubbleRim, new Point(q.X, q.Y), r, r); dc.Pop();
+        }
+    }
     void Live(double g)
     {
         if (thumb == IntPtr.Zero && (Preview.DwmRegisterThumbnail(me, win, out thumb) != 0 || Preview.DwmQueryThumbnailSourceSize(thumb, out full) != 0)) return;
@@ -279,8 +391,8 @@ public class Fx : Window
     {
         if (kind == "Grow") { DrawGrow(dc, g); return; }
         double m = Math.Min(g, g2), calm = kind == "Water drop" ? 1 - .72 * m : 0, square = kind == "Zoom" ? 4.5 + 8.5 * m : kind == "Ripple" ? 2 : 2 + 11 * m * m, s2 = stretch.X, s3 = wob.X * .16, tl = tail.X;
-        var c = new Point(x.X, y.X);
-        var drop = Goo.Blob(c, a.X, b.X, square, delegate(double k)
+        var c = new Point(x.X, y.X); bool line = kind == "Line"; double corner = Math.Min(Math.Min(a.X, b.X), 10);
+        var drop = line ? (Geometry)Goo.Ice(new RectangleGeometry(new Rect(x.X - a.X, y.X - Math.Max(0, b.X), 2 * a.X, 2 * Math.Max(0, b.X)), corner, corner)) : Goo.Blob(c, a.X, b.X, square, delegate(double k)
         {
             double back = Math.Max(0, -Math.Cos(k - dir));
             return calm * (s2 * Math.Cos(2 * (k - dir)) + s3 * Math.Cos(3 * k + t * 5) + (.022 + s3 * .5) * Math.Cos(4 * k - t * 3.4) + .016 * Math.Sin(2 * k + t * 2.3)) + tl * Math.Pow(back, 7);
@@ -292,13 +404,13 @@ public class Fx : Window
             if (!hide.IsEmpty) dc.DrawGeometry(behind, null, Goo.Ice(new GeometryGroup { FillRule = FillRule.EvenOdd, Children = { new RectangleGeometry(hide), drop } }));
         }
         double water = 1 - Goo.Smooth(m * (kind == "Ripple" ? 5 : 2.1)); // the drop clears as it opens
-        if (water > .01)
+        if (line) { dc.PushOpacity(1 - Goo.Smooth((a.X - Thin) / 70)); dc.DrawGeometry(Brushes.White, null, drop); dc.Pop(); }
+        else if (water > .01)
         {
             zoom.CenterX = c.X; zoom.CenterY = c.Y;
             dc.PushOpacity(water);
             dc.DrawGeometry(lens, null, drop); dc.DrawGeometry(body, null, drop);
-            double p = a.X * .74 * (1 + wob.X * .1);
-            dc.DrawImage(icon, new Rect(c.X - p / 2, c.Y - p / 2 + Math.Sin(t * 3.2) * 2, p, p));
+            Icon(dc);
             dc.PushTransform(new RotateTransform(-32, c.X, c.Y));
             dc.DrawEllipse(shine, null, new Point(c.X, c.Y - b.X * .72), a.X * .34, b.X * .085);
             dc.DrawEllipse(faint, null, new Point(c.X, c.Y + b.X * .76), a.X * .4, b.X * .07);
@@ -307,21 +419,30 @@ public class Fx : Window
         dc.PushOpacity(1 - Goo.Smooth((m - .55) / .45));
         dc.DrawGeometry(null, glow, drop); dc.DrawGeometry(null, rim, drop);
         dc.Pop();
-        foreach (var q in bubbles)
-        {
-            double k = 1 - q.Age / q.Life, r = q.R * Math.Min(1, q.Age * 14 + .2);
-            dc.PushOpacity(k); dc.DrawEllipse(faint, bubbleRim, new Point(q.X, q.Y), r, r); dc.Pop();
-        }
+        Bubbles(dc);
         dc.Pop();
     }
 
-    void Look() // has the app shown a window yet?
+    double idle; // how long there has been no window at all
+    async void Peek(IntPtr h)
     {
-        IntPtr h = Native.GetForegroundWindow();
-        var fresh = Native.Windows().FirstOrDefault(w => !before.Contains(w.H));
-        if (fresh != null) h = fresh.H; // also right for apps that only wake up a window they already had
+        peeking = true; int[] px = null;
+        try { px = await System.Threading.Tasks.Task.Run(() => Painted.Picture(h)); } catch (Exception e) { App.Log(e); }
+        peeking = false; next = t + .07;
+        if (!gone && h == win && px != null && paint.Feed(t, px) && !splash) ready = true;
+    }
+    void Look() // has the app shown a window yet, or a better one?
+    {
+        IntPtr h = Native.GetForegroundWindow(); Native.RECT r; bool small = false;
+        var fresh = Native.Windows().Where(w => !before.Contains(w.H)).OrderBy(w => Splash(w.H)).FirstOrDefault();
+        if (fresh != null) { h = fresh.H; small = Splash(h); } // also right for apps that only wake up a window they already had
         else if (h == fgBefore || !before.Contains(h)) return;
-        Native.RECT r;
-        if (!Native.IsIconic(h) && Native.GetWindowRect(h, out r) && r.R - r.L > 60 && r.B - r.T > 60) win = h;
+        if (h == win || Native.IsIconic(h) || !Native.GetWindowRect(h, out r) || r.R - r.L <= 60 || r.B - r.T <= 60) return;
+        win = h; splash = small; found = t; next = 0; ready = false; paint = new Painted();
+    }
+    bool Splash(IntPtr h) // a loading screen: small, without a title bar, and nothing on it to minimise or resize it with
+    {
+        int s = Native.GetWindowLong(h, -16); Native.RECT r;
+        return (s & 0xC00000) != 0xC00000 && (s & 0x60000) == 0 && Native.GetWindowRect(h, out r) && r.R - r.L < Width * dpi * .6 && r.B - r.T < Height * dpi * .7;
     }
 }

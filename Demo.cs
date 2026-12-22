@@ -34,6 +34,7 @@ public class Demo : Surface
         Bar(dc); Dots(dc, true); double p = Goo.Clamp(t), up = Goo.Smooth(p / .4), o = Goo.Smooth((p - .36) / .4), y = Mix(H - 9, 27, up); var full = Around(W / 2, 26, 74, 38);
         if (kind == "Off") Window(dc, full, 4, 1);
         else if (kind == "Water drop") { double w = Mix(9 + 4 * up, full.Width, o), h = Mix(9 + 5 * up, full.Height, Goo.Smooth((p - .42) / .42)); Window(dc, Around(W / 2, Mix(y, 26, o), w, h), Mix(Math.Min(w, h) / 2, 4, o), 1); }
+        else if (kind == "Line") { double u = Goo.Smooth(p / .34), s = Goo.Smooth((p - .36) / .44); if (u > .02) Window(dc, new Rect(W / 2 - Mix(.8, full.Width / 2, s), Mix(H - 15, 7, u), Mix(1.6, full.Width, s), Mix(0, Mix(H - 22, full.Height, s), u)), Mix(.8, 4, s), 1); }
         else if (kind == "Zoom") Window(dc, Around(W / 2, Mix(Mix(H - 9, 34, up), 26, o), Mix(10, full.Width, o), Mix(10, full.Height, o)), 4, up);
         else if (kind == "Grow") { double g = 1 - Math.Pow(1 - Goo.Clamp((p - .12) / .7), 3); Window(dc, Around(W / 2, Mix(H - 9, 26, g), Mix(6, full.Width, g), Mix(6, full.Height, g)), Mix(2, 4, g), g * 4); }
         else { double r = Goo.Smooth(p / .85) * 74; dc.PushClip(new EllipseGeometry(new Point(W / 2, H - 9), r, r)); Window(dc, full, 4, 1); dc.Pop(); dc.DrawEllipse(null, new Pen(bar, 1.5), new Point(W / 2, H - 9), r, r); }

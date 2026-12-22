@@ -14,7 +14,7 @@ public partial class Dock
     public static readonly List<Dock> All = new List<Dock>();
     public static Func<List<Mon>> Screens = () => System.Windows.Forms.Screen.AllScreens.Select(s => new Mon { Id = s.DeviceName, R = s.Bounds, First = s.Primary }).ToList();
     readonly Dock main; readonly string screen; // null for the first one
-    Rectangle scr; bool gone; IntPtr hook1, hook2;
+    Rectangle scr; public bool gone; IntPtr hook1, hook2;
     public Rect Area; // its screen, in WPF's units
     Dock Main { get { return main ?? this; } }
     bool Leads { get { return All.FirstOrDefault(d => d.away == 0) == this; } } // one of the bars in sight asks for all of them
@@ -40,10 +40,14 @@ public partial class Dock
     void Everywhere() { Spread(); foreach (var d in All.ToList()) d.Apply(); }
     void Retire()
     {
-        gone = true; All.Remove(this); Leave(); Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
-        foreach (var t in new[] { beat, save, settled, warm, linger, dwell, retry, noted, updates }) t.Stop();
+        gone = true; All.Remove(this); Leave();
         foreach (var p in new[] { panel, kept }) if (p != null) { p.Keep = false; p.Close(); }
         preview.Close(); Close();
+    }
+    void Ended() // the window is gone, also when Electron ends: nothing may touch it any more
+    {
+        Flush(); gone = true; Native.UnhookWinEvent(hook1); Native.UnhookWinEvent(hook2);
+        foreach (var t in new[] { beat, save, settled, warm, linger, dwell, retry, noted, updates, fresh }) t.Stop();
     }
 
     bool Covers(IntPtr h) { Native.RECT r; return Native.GetWindowRect(h, out r) && r.L <= scr.Left && r.T <= scr.Top && r.R >= scr.Right && r.B >= scr.Bottom; }

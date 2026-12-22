@@ -56,6 +56,7 @@ public static class Native
     [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
 
     // Transparent, but still drawn by the graphics card. through: the mouse goes through it as well.
+    [DllImport("user32")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint how);
     public static void SeeThrough(IntPtr h, bool through)
     {
         if (through) HwndSource.FromHwnd(h).AddHook(KeepLayered);
@@ -91,6 +92,12 @@ public static class Native
         Marshal.FreeHGlobal(p);
     }
     // Only this part of the window exists, for drawing and for the mouse; clicks anywhere else reach the app behind. Empty: all of it.
+    [DllImport("gdi32")] static extern int CombineRgn(IntPtr to, IntPtr a, IntPtr b, int how);
+    public static void Only(IntPtr h, System.Windows.Int32Rect a, System.Windows.Int32Rect b)
+    {
+        IntPtr p = CreateRectRgn(a.X, a.Y, a.X + a.Width, a.Y + a.Height), q = CreateRectRgn(b.X, b.Y, b.X + b.Width, b.Y + b.Height);
+        CombineRgn(p, p, q, 2); DeleteObject(q); SetWindowRgn(h, p, true); // p now belongs to the window
+    }
     public static void Only(IntPtr h, int left, int top, int right, int bottom) { SetWindowRgn(h, right <= left ? IntPtr.Zero : CreateRectRgn(left, top, right, bottom), true); }
 
     [DllImport("kernel32")] static extern bool TerminateProcess(IntPtr p, uint code);

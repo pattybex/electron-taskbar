@@ -51,6 +51,22 @@
             <Border Style="{StaticResource Line}"/>
             <CheckBox Content="Tiles behind icons" IsChecked="{Binding Tiles}"/>
           </StackPanel></Border>
+          <TextBlock Style="{StaticResource H}" Text="Your own photo"/>
+          <Border Style="{StaticResource Group}"><StackPanel>
+            <DockPanel Style="{StaticResource Row}">
+              <Button x:Name="PhotoPick" Style="{StaticResource Pill}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,8" Content="Choose a photo"/>
+              <Button x:Name="PhotoOff" Style="{StaticResource Pill}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,8,8,8" Content="Remove"/>
+              <StackPanel VerticalAlignment="Center" Margin="0,9"><TextBlock Text="Photo on the taskbar"/><TextBlock x:Name="PhotoText" Style="{StaticResource Sub}" Text="Fills the bar without stretching. Electron picks the best part of it." AutomationProperties.LiveSetting="Polite"/></StackPanel>
+            </DockPanel>
+            <StackPanel x:Name="PhotoPlace">
+              <Border Style="{StaticResource Line}"/>
+              <DockPanel Style="{StaticResource Row}">
+                <TextBlock Style="{StaticResource Num}" Text="{Binding PhotoAt, StringFormat={}{0:0}%}"/>
+                <Slider Minimum="0" Maximum="100" Value="{Binding PhotoAt}" AutomationProperties.Name="Part of the photo"/>
+                <TextBlock Style="{StaticResource Name}" Text="Part of the photo"/>
+              </DockPanel>
+            </StackPanel>
+          </StackPanel></Border>
           <Button x:Name="Reset" Style="{StaticResource Pill}" HorizontalAlignment="Left" Content="Reset look and animations" Margin="0,0,0,24"/>
         </StackPanel>
 

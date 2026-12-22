@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 
 // One frame loop for every animation; it only runs while something is moving.
@@ -24,10 +25,11 @@ public static class Loop
         if (all.Count == 0) { last = -1; timeBeginPeriod(1); CompositionTarget.Rendering += Frame; }
         all.Add(step);
     }
+    public static bool Runs(Func<double, bool> step) { return all.Contains(step); }
     static void Frame(object o, EventArgs e)
     {
         double now = ((RenderingEventArgs)e).RenderingTime.TotalSeconds, dt = last < 0 ? .008 : now - last; // when this frame is shown, so movement is even
-        if (dt < .0035) return; // at most about 240 frames a second; WPF can raise the event twice for one frame
+        if (dt <= 0) return; // WPF can raise the event twice for one frame
         last = now;
         foreach (var s in all.ToArray())
         {
@@ -78,6 +80,7 @@ public class Surface : FrameworkElement
     public Surface() { AddVisualChild(v); IsHitTestVisible = false; }
     protected override int VisualChildrenCount { get { return 1; } }
     protected override Visual GetVisualChild(int i) { return v; }
+    public void Dye(System.Windows.Media.Effects.Effect e) { v.Effect = e; }
     public void Paint(Action<DrawingContext> draw) { using (var dc = v.RenderOpen()) draw(dc); }
 }
 
@@ -101,6 +104,11 @@ public class Ripple
     {
         double p = Math.Max(0, Math.Min(1, u)) * (H.Length - 1); int i = Math.Min(H.Length - 2, (int)p);
         return H[i] + (H[i + 1] - H[i]) * (p - i);
+    }
+    public double Round(double u) // a closed ring, smooth between the points
+    {
+        int n = H.Length; double p = u * n; int i = (int)p; p -= i; double a = H[(i + n - 1) % n], b = H[i % n], c = H[(i + 1) % n], d = H[(i + 2) % n];
+        return b + p * (c - a + p * (2 * a - 5 * b + 4 * c - d + p * (3 * (b - c) + d - a))) / 2;
     }
     public void Aim(double u, double width, double height) { for (int i = 0; i < To.Length; i++) { double d = (i / (To.Length - 1.0) - u) / width; To[i] = height * Math.Exp(-d * d / 2); } }
     public void Hit(double u, double width, double speed) { for (int i = 0; i < V.Length; i++) { double d = (i / (V.Length - 1.0) - u) / width; V[i] += speed * Math.Exp(-d * d / 2); } }
@@ -142,7 +150,8 @@ public static class Goo
 // The body of the dock. Its outline is one closed ring of water: top, ends and corners all give way to the mouse.
 public class LiquidBar : Surface
 {
-    public Brush Fill, Tint, Edge; public double Radius; public bool Down, Loose;
+    public Brush Fill, Tint, Edge; public double Radius, Pad = 48; public bool Down, Loose, Light; // Pad: how far the water can rise
+    public Pane Glass; public Rect Back; Rect drawn; double shine, over; Matrix now = Matrix.Identity; // Back: where the picture behind it lies in the window
     public double Wide { get { return wide.X; } }
     readonly Spring wide = new Spring(0); // follows the real width, so the bar stretches when something is added
     Ripple w; Point[] at; Vector[] side; double[] reach;
@@ -172,20 +181,33 @@ public class LiquidBar : Surface
         Draw();
     }
     double Near(int i, double x, double width) { double dx = at[i].X - x, dy = (Down ? ActualHeight - at[i].Y : at[i].Y) * .6; return reach[i] * Math.Exp(-(dx * dx + dy * dy) / (2 * width * width)); }
-    public void Aim(double x, double width, double height) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.To[i] = height == 0 ? 0 : height * Near(i, x, width); Loop.Run(Step); }
+    public void Aim(double x, double width, double height) { shine = height > 0 ? 1 : 0; if (height > 0) over = x; mouse = new Point3D(x, width, height); Pull(); }
+    public void Hold(double x, double width, double height) { var h = new Point3D(x, width, height); if (h != held) { held = h; Pull(); } } // up to the preview, for as long as it is out
+    Point3D mouse, held; public event Action Moved; // where the water is drawn to: middle, width, height
+    void Pull() { if (w == null) return; for (int i = 0; i < at.Length; i++) w.To[i] = Math.Max(mouse.Z == 0 ? 0 : mouse.Z * Near(i, mouse.X, mouse.Y), held.Z == 0 ? 0 : held.Z * Near(i, held.X, held.Y)); Loop.Run(Step); }
+    public double Rise(double x) // how far the water stands out at x, on the free side
+    {
+        double sum = 0, all = 0; if (w != null) for (int i = 0; i < at.Length; i++) { double k = reach[i] < .5 ? 0 : 7.5 - Math.Abs(at[i].X - x); if (k > 0) { sum += w.H[i] * k; all += k; } }
+        return all == 0 ? 0 : sum / all;
+    }
+    double tieX, tieHalf, tied; public void Tie(double x, double half, double much) { if (tieX == x && tieHalf == half && tied == much) return; tieX = x; tieHalf = half; tied = much; if (Glass != null) Join(); } // where the preview's neck comes out of it
+    void Join() { Glass.SetValue(Pane.Neck, new Point4D(tieX - (ActualWidth - wide.X) / 2, Math.Max(1, tieHalf), tied, Down ? -1 : 1)); }
+    public double Murk = .5; public bool Own; // how blurred the middle is; Own: the picture belongs to the bar and moves with it
     public void Splash(double x, double speed) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.V[i] += speed * Near(i, x, 16); Loop.Run(Step); }
     bool Step(double dt)
     {
         if (w == null) return false;
-        bool busy = false, stretch = wide.X != wide.To;
+        bool busy = false, stretch = wide.X != wide.To, warm = Math.Abs(shine - glow) > .004; glow = warm ? glow + (shine - glow) * Math.Min(1, dt * 9) : shine;
         for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = w.Step(dt / n) | (stretch && wide.Step(dt / n, 300, 33));
         if (stretch) { Lay(); return true; }
-        Draw();
-        return busy;
+        Draw(); if (Moved != null) Moved();
+        return busy || warm;
     }
     public void Draw()
     {
         if (w == null) return;
+        if (Pane.Works) { Pour(); return; }
+        if (Glass != null) { Glass = null; Dye(null); }
         var p = new Point[at.Length];
         for (int i = 0; i < p.Length; i++) p[i] = at[i] + side[i] * w.H[i];
         var s = new StreamGeometry();
@@ -194,4 +216,25 @@ public class LiquidBar : Surface
         var pen = Goo.Ice(new Pen(Edge, 1.2));
         Paint(delegate(DrawingContext dc) { if (Fill != null) dc.DrawGeometry(Fill, null, s); dc.DrawGeometry(Tint, inner, s); dc.DrawGeometry(null, pen, s); });
     }
+    double glow, dim = 1; // light that follows the mouse; how much light passes
+    void Pour() // the same outline and colours, for the graphics card
+    {
+        if (Glass == null) { Glass = new Pane(); drawn = Rect.Empty; Dye(Glass); }
+        double W = wide.X, H = ActualHeight; var area = new Rect((ActualWidth - W) / 2 - Pad, -Pad, W + 2 * Pad, H + 2 * Pad);
+        if (area != drawn) { drawn = area; Paint(dc => dc.DrawRectangle(faint, null, area)); Glass.SetValue(Pane.Size, new Point4D(area.Width, area.Height, W, H)); Settle(now); }
+        Glass.Outline(w, Pane.Range(Pad)); Join();
+        Glass.SetValue(Pane.Look, new Point4D(dim, Light ? 1 : 0, over - area.X - Pad, glow));
+    }
+    public void Dress(double pixels, double light) // after a change of style, size or background
+    {
+        dim = light; if (Glass == null) return;
+        var c = ((SolidColorBrush)Tint).Color; Glass.SetValue(Pane.Tint, new Point4D(c.R / 255.0, c.G / 255.0, c.B / 255.0, c.A / 255.0));
+        Glass.SetValue(Pane.Shape, new Point4D(Pad, Math.Max(5, Math.Min(Radius, ActualHeight / 2)), pixels, Pane.Range(Pad))); Glass.SetValue(Pane.Own, new Point4D(Murk, 0, 0, 0)); Settle(now); Draw();
+    }
+    public void Settle(Matrix m) // m: from here to the window. What lies behind stays where it is while the glass moves
+    {
+        now = m; if (Glass == null || Back.Width <= 0 || drawn.IsEmpty) return; double x = drawn.X + Pad; if (Own) m = Matrix.Identity;
+        Glass.SetValue(Pane.Map, new Point4D(m.M11 / Back.Width, m.M22 / Back.Height, (m.OffsetX + x * m.M11 - Back.X) / Back.Width, (m.OffsetY - Back.Y) / Back.Height));
+    }
+    static readonly Brush faint = Goo.Ice(new SolidColorBrush(Color.FromArgb(1, 0, 0, 0))); // should the shader ever not run, there is nothing to see
 }

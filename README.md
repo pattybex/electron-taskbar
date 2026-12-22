@@ -7,11 +7,11 @@ A free replacement for the Windows 11 taskbar that moves like liquid.
 **[Website](https://pattybex.github.io/electron-taskbar/)** | **[Download Electron.exe](https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe)**
 
 - Slides away while you use an app. Rest the mouse on the very bottom of the screen for a second to bring it back; you choose how long.
-- Live previews that pour out of the icon you point at, also while the menu is open
+- Live previews that come out of the icon you point at as a drop, stay tied to the bar and flow back into the icon, also while the menu is open
 - Its own Start menu, search, calendar, weather, volume and app tray
 - A bar on every monitor, each hiding only for the apps on its own screen
 - Over 20 widgets you drag onto the bar: music, weather, timer, stopwatch, notes, world clock, internet speed, volume, Claude usage, your apps and more
-- Styles, accent colours and a choice of animations, all of which can be turned off
+- Styles, accent colours, your own photo as the background, and a choice of animations, all of which can be turned off
 
 ## Install
 

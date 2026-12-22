@@ -28,7 +28,7 @@ using Microsoft.Win32;
 using Path = System.IO.Path;
 [assembly: AssemblyTitle("Electron")]
 [assembly: AssemblyProduct("Electron taskbar")]
-[assembly: AssemblyVersion("1.5.3.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
 
 public class GroupApp { public string Id { get; set; } public string Name { get; set; } }
 public class AppGroup
@@ -52,7 +52,7 @@ public class Settings : INotifyPropertyChanged
     public double Gap { get { return gap; } set { gap = Math.Round(value); } }
     public bool Tiles { get; set; }
     public string HoverFx { get; set; } // Calm, Bouncy, Glow, Off
-    public string LaunchStyle { get; set; } // Water drop, Grow, Zoom, Ripple, Off
+    public string LaunchStyle { get; set; } // Water drop, Line, Grow, Zoom, Ripple, Off
     public string PanelFx { get; set; } // Rise, Fade, Spring, Side, Off
     [ScriptIgnore] public bool Magnify { get { return HoverFx != "Off"; } }
     [ScriptIgnore] public bool LaunchFx { get { return LaunchStyle != "Off"; } }
@@ -71,6 +71,9 @@ public class Settings : INotifyPropertyChanged
     public bool WinKey { get; set; }
     public bool AskedStart { get; set; } // whether to start with Windows; asked once
     public bool AutoUpdate { get; set; } // look for new versions and offer them
+    public string Photo { get; set; } // the user's own picture on the bar, a file in Dir; "" for none
+    public double PhotoAt { get; set; } // 0..100: which strip of it the bar shows
+    public double[] Plain { get; set; } // tint and blur as they were without the photo
     public bool AutoHide { get; set; } // out of the way while an app is in use
     public double EdgeWait { get; set; } // seconds the mouse has to rest on the edge of the screen before the bar comes back
 
@@ -106,7 +109,7 @@ public class Settings : INotifyPropertyChanged
     public void ResetLook()
     {
         Style = "Glass"; Accent = "#34C759"; Layout = "Floating"; Position = "Bottom";
-        Opacity = 45; Blur = 24; IconSize = 30; Radius = 18; Gap = 6; Tiles = Liquid = true; HoverFx = "Calm"; LaunchStyle = "Water drop"; PanelFx = "Rise";
+        Opacity = 45; Blur = 24; IconSize = 30; Radius = 18; Gap = 6; Tiles = Liquid = true; HoverFx = "Calm"; LaunchStyle = "Water drop"; PanelFx = "Rise"; Photo = ""; PhotoAt = 50; Plain = null;
         Notify();
     }
     public void Pick(string style) { Style = style; Opacity = style == "Glass" ? 45 : style == "Midnight" ? 75 : style == "Black" ? 100 : 85; Notify(); }
@@ -117,6 +120,7 @@ public class Settings : INotifyPropertyChanged
     {
         var s = new JavaScriptSerializer().Deserialize<Settings>(json) ?? new Settings();
         s.Opacity = Clamp(s.Opacity, 0, 100); s.Blur = Clamp(s.Blur, 0, 60); s.IconSize = Clamp(s.IconSize, 18, 56);
+        s.PhotoAt = Clamp(s.PhotoAt, 0, 100); s.Photo = Path.GetFileName(s.Photo ?? "");
         s.Radius = Clamp(s.Radius, 0, 36); s.Gap = Clamp(s.Gap, 0, 24); s.EdgeWait = Clamp(s.EdgeWait, 0, 3);
         if (!json.Contains("\"Widgets\"")) // saved by a version that had one switch per widget
             foreach (var old in new[] { "System system", "Media media", "Quick tray", "Quick quick", "Clock clock" })
@@ -247,6 +251,7 @@ public partial class Dock : Window
         Content = fit = new Viewbox { Child = bar, StretchDirection = StretchDirection.DownOnly, RenderTransform = new TransformGroup { Children = { squeeze, shift } } };
         ContentRendered += delegate { if (!down) Slide(false, null); };
         linger.Tick += delegate { if (Busy()) idle = 0; else if (++idle > 2) { idle = 0; linger.Stop(); Look(); } };
+        fresh.Tick += delegate { fresh.Stop(); if (away == 0 && IsVisible) Paint(); };
         dwell.Tick += delegate { if (!Tucked || !OnEdge()) dwell.Stop(); else if (DateTime.Now >= touched.AddSeconds(S.EdgeWait)) { dwell.Stop(); Reveal(); } };
         apps.MouseMove += delegate(object o, MouseEventArgs e) { Wave(e.GetPosition(apps).X); };
         apps.MouseLeave += delegate { Wave(-9999); };
@@ -254,6 +259,7 @@ public partial class Dock : Window
         { if (S.Liquid && carried == null && !Sliding) liquid.Aim(e.GetPosition(bar).X, S.IconSize * 1.15, apps.IsMouseOver && !searchTile.IsMouseOver ? S.IconSize * S.Grow() * 1.4 + 5 : 5); };
         var settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
         settle.Tick += delegate { settle.Stop(); if (!bar.IsMouseOver && slide.X == slide.To && carried == null && moves.Count == 0) Room(false); };
+        preview.Changed += delegate { settle.Stop(); if (preview.Out) Room(true); else settle.Start(); }; // the water stands up to it
         bar.MouseEnter += delegate { settle.Stop(); Room(true); };
         bar.MouseLeave += delegate { liquid.Aim(0, 1, 0); settle.Stop(); settle.Start(); };
         bar.PreviewMouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { if (S.Liquid) liquid.Splash(e.GetPosition(bar).X, S.HoverFx == "Bouncy" ? -330 : -170); };
@@ -261,7 +267,8 @@ public partial class Dock : Window
         bar.MouseRightButtonUp += delegate { OpenMenu(bar, SettingsEntries()); };
         bar.SizeChanged += delegate { if (hwnd != IntPtr.Zero && stripBottom > 0) Room(bar.IsMouseOver || slide.X != slide.To || moves.Count > 0); };
         CarrySetup(); if (main == null) UpdateSetup();
-        SourceInitialized += OnReady;
+        SourceInitialized += OnReady; Closed += delegate { Ended(); };
+        Closing += delegate(object o, System.ComponentModel.CancelEventArgs e) { e.Cancel = !gone; }; // other programs and Alt+F4 cannot close the bar; when Electron itself ends this is not asked
         settled.Tick += delegate { settled.Stop(); if (main == null && S.ReplaceTaskbar && !peeking) Taskbar.Hide(); signature = null; Apps.Refresh(); };
         warm.Tick += delegate { WarmMenu(); };
         retry.Tick += delegate { Save(); }; noted.Tick += delegate { noted.Stop(); Note("Changes save by themselves"); };
@@ -281,7 +288,7 @@ public partial class Dock : Window
         var src = HwndSource.FromHwnd(hwnd); src.AddHook(Hook);
         src.CompositionTarget.BackgroundColor = Colors.Transparent;
         Apply();
-        heard = delegate(IntPtr k, uint ev, IntPtr h, int obj, int child, uint th, uint tm) { Look(); if (away != 0) return; if (!Native.Mine(Native.GetForegroundWindow())) Front(); Tick(); };
+        heard = delegate(IntPtr k, uint ev, IntPtr h, int obj, int child, uint th, uint tm) { Look(); if (away != 0) return; looks = 3; fresh.Stop(); fresh.Start(); if (!Native.Mine(Native.GetForegroundWindow())) Front(); Tick(); };
         hook1 = Native.SetWinEventHook(3, 3, IntPtr.Zero, heard, 0, 0, 2); // another app came to the front
         hook2 = Native.SetWinEventHook(0x16, 0x17, IntPtr.Zero, heard, 0, 0, 2); // minimised or back again
         beat.Tick += delegate { Tick(); };
@@ -296,7 +303,7 @@ public partial class Dock : Window
         if (m == taskbarCreated && Taskbar.Real() != realBar) { realBar = Taskbar.Real(); registered = false; Dispatcher.BeginInvoke((Action)Apply); settled.Stop(); settled.Start(); } // Explorer has (re)started
         else if (m == 0x200 && Tucked) Dispatcher.BeginInvoke((Action)Touch);
         else if (m == 0x21) { handled = true; return (IntPtr)3; } // a press must not take the focus from an open panel: it would close, and the release would open it again
-        else if (m == 0x84 && preview.IsVisible) // the empty space above the bar lets the mouse through to the preview behind it
+        else if (m == 0x84 && preview.Out) // the empty space above the bar lets the mouse through to the preview behind it
         {
             Native.RECT r; Native.GetWindowRect(h, out r); int y = (short)(l.ToInt32() >> 16) - r.T;
             if (y < stripTop || y >= stripBottom) { handled = true; return (IntPtr)(-1); }
@@ -345,12 +352,12 @@ public partial class Dock : Window
         r["TileRadius"] = new CornerRadius(Math.Max(0, S.Radius - 6));
         r["TileHover"] = B(S.Liquid && !S.Tiles ? "#00FFFFFF" : "#FFFFFFFF"); // the liquid edge already shows what is under the mouse
         Pop.Loose = liquid.Loose = S.HoverFx == "Bouncy";
-        liquid.Radius = S.Radius; liquid.Down = S.Position == "Top";
+        liquid.Radius = S.Radius; liquid.Light = light; liquid.Pad = Math.Max(48, S.IconSize * 1.6); liquid.Down = S.Position == "Top";
         tint.Padding = new Thickness(3, 6, 3, 6);
         bar.Height = tile + 14;
         liquid.Edge = light ? (Brush)B("#CCFFFFFF") : Goo.Ice(new LinearGradientBrush(Color.FromArgb(0x80, 255, 255, 255), Color.FromArgb(0x1F, 255, 255, 255), 90));
         Color c = (Color)ColorConverter.ConvertFromString(light ? "#FFFFFF" : S.Style == "Midnight" ? "#0A1030" : S.Style == "Black" ? "#000000" : "#101014");
-        c.A = (byte)(S.Opacity * 2.55);
+        c.A = (byte)(S.Style == "Black" && Photo.File(S) == null ? 178 + S.Opacity * .77 : S.Opacity * 2.55);
         r["TintBrush"] = liquid.Tint = Goo.Ice(new SolidColorBrush(c)); liquid.Lay();
         WinKey.Enabled = S.WinKey;
 
@@ -402,30 +409,30 @@ public partial class Dock : Window
     bool Sliding { get { return slide.X != slide.To; } }
     void Slide(bool away, Action then)
     {
-        if (bar.CacheMode == null) { ready = 2; bar.CacheMode = Goo.Ice(new BitmapCache(PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11)); } // moves as one picture, which stays ready while the bar is away
+        if (tint.CacheMode == null) { ready = 2; tint.CacheMode = Goo.Ice(new BitmapCache(PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11)); } // what is on the glass moves as one picture, which stays ready while the bar is away
         if (away) { liquid.Aim(0, 1, 0); Wave(-9999); }
         down = away; after = then; slide.To = away ? 1 : 0; Room(true); Loop.Run(Slip);
     }
     void Put()
     {
         bool top = S.Position == "Top"; fit.RenderTransformOrigin = new Point(.5, top ? 0 : 1);
-        shift.Y = (top ? -1 : 1) * slide.X * (BarHeight - S.Gap + 2); squeeze.ScaleX = squeeze.ScaleY = 1 - .14 * Goo.Clamp(slide.X);
+        shift.Y = (top ? -1 : 1) * slide.X * (BarHeight - S.Gap + 2); squeeze.ScaleX = squeeze.ScaleY = 1 - .14 * Goo.Clamp(slide.X); Settle();
     }
     bool Slip(double dt)
     {
         if (gone) return false;
-        if (ready > 0) { ready--; return true; }
+        if (ready > 0) { ready--; shift.Y += .001; return true; } // WPF naps for 16 ms after a frame in which nothing changed
         bool busy = false;
         if (!SystemParameters.ClientAreaAnimation) { slide.X = slide.To; slide.V = 0; }
         else for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = slide.Step(dt / n, down ? 420 : 260, down ? 40 : Pop.Loose ? 17 : 32);
         if (down && slide.X > .98) { busy = false; slide.X = 1; slide.V = 0; }
         Put();
         if (busy) return true;
-        if (!down) { bar.CacheMode = null; Room(bar.IsMouseOver); if (apps.IsMouseOver) Wave(Mouse.GetPosition(apps).X); }
+        if (!down) { tint.CacheMode = null; Room(bar.IsMouseOver); if (apps.IsMouseOver) Wave(Mouse.GetPosition(apps).X); }
         if (after != null) { var a = after; after = null; a(); }
         return false;
     }
-    void Vanish() { Hide(); Tidy(); }
+    void Vanish() { Hide(); Fx.Rest(); preview.Rest(); Tidy(); }
     static void Tidy() { GC.Collect(2, GCCollectionMode.Forced, false); } // in the background: stopping everything would hold up the keyboard hook, and with it all input
 
     // ---------- out of the way ----------
@@ -456,7 +463,7 @@ public partial class Dock : Window
     }
     bool Busy() // something on it is still in use
     {
-        if (panel != null || carried != null || peeking || preview.IsVisible || menu != null && menu.IsOpen || DateTime.Now < greet) return true;
+        if (panel != null || carried != null || peeking || preview.Out || menu != null && menu.IsOpen || DateTime.Now < greet) return true;
         if (OnEdge()) return true;
         Native.POINT p; Native.RECT r; Native.GetCursorPos(out p); Native.GetWindowRect(hwnd, out r);
         double k = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11, half = (Math.Min(Width, bar.ActualWidth) / 2 + 24) * k;
@@ -471,12 +478,12 @@ public partial class Dock : Window
     void Touch()
     {
         if (!Tucked || dwell.IsEnabled) return;
-        if (S.EdgeWait == 0) Reveal(); else { touched = DateTime.Now; dwell.Start(); }
+        if (S.EdgeWait == 0) Reveal(); else { touched = DateTime.Now; dwell.Start(); Paint(); } // so the glass is ready by then
     }
     void Go(int to)
     {
         away = to; beat.Interval = TimeSpan.FromMilliseconds(to == 0 ? 500 : 1000);
-        if (to == 0) { if (kept == null) warm.Start(); if (!IsVisible) Show(); Front(); UpdateWidgets(); Slide(false, null); return; }
+        if (to == 0) { if (kept == null || Fx.Cold || !preview.IsVisible) warm.Start(); if (!IsVisible) Show(); Front(); UpdateWidgets(); Paint(); Slide(false, null); return; }
         preview.Leave(); HideNotice();
         if (to == 2) { if (panel != null) panel.Close(); Slide(true, Vanish); return; } // no drawing, no polling, memory handed back, one cheap look per second
         if (!IsVisible) Show();
@@ -514,9 +521,9 @@ public partial class Dock : Window
     void Room(bool on)
     {
         if (gone) return;
-        double dpi = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11;
+        on |= preview.Out; double dpi = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11;
         bool top = S.Position == "Top"; int full = (int)Math.Ceiling(Width * dpi), all = (int)Math.Ceiling(Height * dpi), a = on ? top ? stripTop : 0 : stripTop, b = on && top ? all : stripBottom;
-        double half = Math.Min(Width, Math.Max(bar.ActualWidth, liquid.Wide)) / 2 + (on ? 44 : 3); // on: icons and water swell sideways too
+        double half = Math.Min(Width, Math.Max(bar.ActualWidth, liquid.Wide)) / 2 + (on ? 44 : 9); // on: icons and water swell sideways too
         int l = Math.Max(0, (int)((Width / 2 - half) * dpi)), r = Math.Min(full, (int)Math.Ceiling((Width / 2 + half) * dpi));
         if (Tucked) { l = 0; r = full; if (top) b = a + 1; else a = b - 1; } // one line of pixels at the very edge, which feels for the mouse
         var now = new Int32Rect(l, a, Math.Max(1, r - l), b - a);
@@ -524,16 +531,71 @@ public partial class Dock : Window
     }
     public void Front() { Native.SetWindowPos(hwnd, (IntPtr)(-1), 0, 0, 0, 0, 0x13); }
 
-    // Glass: nothing but the wallpaper can sit behind a docked bar, so blur a crop of it once
-    // instead of paying for live blur.
-    void Paint()
+    // ---------- what the glass shows ----------
+    // A picture of what is really behind the bar, taken before it comes up and again when another window comes to the front.
+    // shortcut: a video behind the bar stands still in the glass, and a screen recording can miss the bar for a frame while the picture is taken; a live picture would cost a game its frames.
+    bool taking, again; int looks; readonly DispatcherTimer fresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+    public async void Paint()
     {
-        if (gone) return;
-        string path = All.Count > 1 ? Native.Wallpaper(scr) : Native.Wallpaper();
-        if (S.Style == "Black" || bar.ActualWidth < 1) { liquid.Fill = null; liquid.Draw(); return; }
+        if (gone || hwnd == IntPtr.Zero || bar.ActualWidth < 1) return;
+        if (!Pane.Works) { PaintPlain(); return; }
+        if (taking) { again = true; return; }
+        taking = true;
+        double k = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11, pad = liquid.Pad; string photo = Photo.File(S);
+        var at = bar.TranslatePoint(new Point(0, 0), fit) + VisualTreeHelper.GetOffset(fit); // where it rests, also while it is still coming up
+        var r = new Rect((Left + at.X - pad) * k, (Top + at.Y - pad) * k, (bar.ActualWidth + 2 * pad) * k, (bar.ActualHeight + 2 * pad) * k); if (photo == null) r.Intersect(new Rect(scr.X, scr.Y, scr.Width, scr.Height));
+        if (!r.IsEmpty && r.Width >= 8 && r.Height >= 8)
+        {
+            int x = (int)r.X, y = (int)r.Y, w = (int)r.Width, h = (int)r.Height; double blur = S.Blur * k, part = S.PhotoAt / 100; bool white = S.Style == "White"; string want = photo == null ? null : photo + "|" + w + "|" + h + "|" + blur + "|" + part + "|" + white; bool seen = photo == null && IsVisible && !Tucked;
+            if (seen) Unseen(true);
+            try
+            {
+                if (want == null || want != worn) // a photo stays the same until something about it changes
+                {
+                    var b = await System.Threading.Tasks.Task.Run(() => photo == null ? Backdrop.Screen(x, y, w, h, (int)blur) : new Backdrop(Photo.Strip(photo, w, h, part, (int)(pad * k), white), (int)blur));
+                    if (gone) return;
+                    bool other = b.Sum != sum; sum = b.Sum; if (photo != null || !other) looks = 0; else if (looks > 0) { looks--; fresh.Stop(); fresh.Start(); } // still changing: look again
+                    liquid.Own = photo != null; liquid.Murk = photo == null ? .5 : 0; liquid.Back = photo == null ? new Rect(x / k - Left, y / k - Top, w / k, h / k) : new Rect(-pad, -pad, w / k, h / k);
+                    liquid.Draw(); if (liquid.Glass != null) liquid.Glass.Behind(b.Sharp, b.Soft);
+                    light = photo == null ? b.Dim(white) : 1; worn = want;
+                }
+            }
+            catch (System.ComponentModel.Win32Exception) { } // no picture while the PC is locked; the glass keeps what it had
+            catch (Exception e) { App.Log(e); }
+            finally { if (seen) Unseen(false); }
+        }
+        liquid.Draw(); Settle(); liquid.Dress(k, light);
+        taking = false; if (again) { again = false; Paint(); }
+    }
+    long sum; double light = 1; string worn; // the photo it shows, and how
+    void Settle() // tells the glass where it is now
+    {
+        Point a = liquid.TranslatePoint(new Point(0, 0), this), b = liquid.TranslatePoint(new Point(100, 100), this);
+        liquid.Settle(new Matrix((b.X - a.X) / 100, 0, 0, (b.Y - a.Y) / 100, a.X, a.Y));
+    }
+    public async System.Threading.Tasks.Task Wear(string file) // the user's own photo on every bar
+    {
+        double w = bar.ActualWidth, h = bar.ActualHeight; string name = null; double best = .5;
+        await System.Threading.Tasks.Task.Run(() => { name = Photo.Keep(file); best = Photo.Best(Path.Combine(Settings.Dir, name), w, h); });
+        if (S.Photo == "") S.Plain = new[] { S.Opacity, S.Blur }; // a photo is meant to be seen: clear at first, the sliders still work
+        S.Photo = name; S.PhotoAt = Math.Round(best * 100); S.Opacity = S.Blur = 0; S.Notify(); Everywhere(); Save(); Photo.Forget(name);
+    }
+    public void Bare()
+    {
+        S.Photo = ""; if (S.Plain != null && S.Plain.Length == 2) { S.Opacity = S.Plain[0]; S.Blur = S.Plain[1]; } S.Plain = null; S.Notify(); Everywhere(); Save(); Photo.Forget("");
+    }
+    void PaintPlain() // without a graphics card: a blurred crop of the wallpaper, made once
+    {
+        string path = All.Count > 1 ? Native.Wallpaper(scr) : Native.Wallpaper(), photo = Photo.File(S); worn = null;
+        if (photo == null && S.Style == "Black" || bar.ActualWidth < 1) { liquid.Fill = null; liquid.Draw(); return; }
         try
         {
             int bw = (int)bar.ActualWidth, bh = (int)bar.ActualHeight;
+            if (photo != null)
+            {
+                var own = new byte[bw * bh * 4]; new Backdrop(Photo.Strip(photo, bw, bh, S.PhotoAt / 100, 0, S.Style == "White"), (int)S.Blur).Sharp.CopyPixels(own, bw * 4, 0);
+                Pour(Glass.Make(own, bw, bh, S.Radius, 0, !S.Liquid)); return;
+            }
             var rt = new RenderTargetBitmap(bw, bh, 96, 96, PixelFormats.Pbgra32);
             if (path == null) // plain desktop colour
             {
@@ -708,7 +770,7 @@ public partial class Dock : Window
         if (S.Liquid) liquid.Splash(a.Icon.TranslatePoint(new Point(a.Icon.ActualWidth / 2, 0), bar).X, 520);
         if (S.Magnify) // keeps hopping until the window is there; the dock then rebuilds this tile
         {
-            int had = a.Windows.Count; var until = DateTime.Now.AddSeconds(S.HoverFx == "Bouncy" ? 8 : 4);
+            int had = a.Windows.Count; var until = DateTime.Now.AddSeconds(8);
             a.Pop.Hop(() => DateTime.Now < until && a.Windows.Count == had && items.Contains(a));
         }
         Apps.Launch(LaunchTarget(a), NameOf(a));
@@ -794,7 +856,7 @@ public partial class Dock : Window
         if (fg != IntPtr.Zero && cls != "Shell_TrayWnd" && !All.Any(d => d.hwnd == fg || d.panel != null)) lastActive = fg;
 
         int was = away; Look();
-        if (away == 2) { if (was == 2 && IsVisible) Vanish(); return; } // no frames were drawn behind the game, so the way down never ended
+        if (away == 2) { if (was == 2 && IsVisible) Vanish(); Fx.Rest(); return; } // no frames were drawn behind the game, so the way down never ended
 
         if (main == null && S.ReplaceTaskbar)
         {
@@ -863,7 +925,7 @@ public partial class Dock : Window
     // The menu is built ahead of time and kept, so the Windows key only has to show it.
     StartMenu kept; readonly DispatcherTimer warm = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(1.5) };
     StartMenu Kept() { return kept ?? (kept = new StartMenu(this, S, false) { Keep = true }); }
-    public void WarmMenu() { warm.Stop(); if (!gone && kept == null && Main.settingsWin == null && away != 2) Kept().Prepare(); }
+    public void WarmMenu() { warm.Stop(); if (!gone && away != 2) preview.Warm(); if (!gone && S.LaunchFx && away != 2) Fx.Ready(); if (!gone && kept == null && Main.settingsWin == null && away != 2) Kept().Prepare(); }
     void Outdated() // the look has changed: build another one once things are quiet
     {
         if (kept != null) { var k = kept; kept = null; k.Keep = false; k.Close(); }
@@ -977,7 +1039,7 @@ public partial class Dock : Window
             sp.Children.Add(new TextBlock { Text = name, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 2), FontSize = 13 });
             var it = new ListBoxItem { Tag = name, Content = sp }; AutomationProperties.SetName(it, name); ((ListBox)w.FindName("StyleList")).Items.Add(it);
         }
-        Demo.Fill((ListBox)w.FindName("LaunchList"), "Launch", "Water drop", "Grow", "Zoom", "Ripple", "Off");
+        Demo.Fill((ListBox)w.FindName("LaunchList"), "Launch", "Water drop", "Line", "Grow", "Zoom", "Ripple", "Off");
         Demo.Fill((ListBox)w.FindName("PanelList"), "Panel", "Rise", "Fade", "Spring", "Side", "Off");
         Demo.Fill((ListBox)w.FindName("HoverList"), "Hover", "Calm", "Bouncy", "Glow", "Off");
         w.DataContext = S;
@@ -1035,9 +1097,22 @@ public partial class Dock : Window
             city.LostFocus += delegate { commit(); }; w.Closing += delegate { if (city.Text != S.City) commit(); };
             city.KeyDown += delegate(object o, KeyEventArgs e) { if (e.Key == Key.Enter) commit(); };
         };
+        Button pick = (Button)w.FindName("PhotoPick"), off = (Button)w.FindName("PhotoOff"); var place = (UIElement)w.FindName("PhotoPlace"); var says = (TextBlock)w.FindName("PhotoText"); string about = says.Text;
+        Action wear = delegate { bool on = Photo.File(S) != null; pick.Content = on ? "Change photo" : "Choose a photo"; off.Visibility = place.Visibility = on ? Visibility.Visible : Visibility.Collapsed; };
+        pick.Click += async delegate
+        {
+            var f = new Microsoft.Win32.OpenFileDialog { Title = "Choose a photo for your taskbar", Filter = "Photos|*.jpg;*.jpeg;*.png;*.webp;*.heic;*.bmp;*.gif;*.tif;*.tiff|All files|*.*" };
+            if (f.ShowDialog(w) != true) return;
+            pick.IsEnabled = false; says.Text = "Getting your photo ready...";
+            try { await Wear(f.FileName); says.Text = about; }
+            catch (Exception e) { App.Log(e); says.Text = "Electron can't open that picture. Try a JPG or PNG."; }
+            pick.IsEnabled = true; wear();
+        };
+        off.Click += delegate { Bare(); says.Text = about; wear(); };
+        System.ComponentModel.PropertyChangedEventHandler told = delegate { wear(); }; S.PropertyChanged += told; w.Closed += delegate { S.PropertyChanged -= told; }; wear();
         ((Button)w.FindName("Uninstall")).Click += delegate { Uninstall(); };
         ((Button)w.FindName("Quit")).Click += delegate { Quit(); };
-        ((Button)w.FindName("Reset")).Click += delegate { S.ResetLook(); changed(); };
+        ((Button)w.FindName("Reset")).Click += delegate { S.ResetLook(); Photo.Forget(""); changed(); };
         w.Show();
         w.Topmost = true; w.Topmost = false; // comes to the front even when another app has focus
         w.Activate();
@@ -1215,7 +1290,17 @@ public static class App
         ok(up.Sha == "ab" && Update.Newer(up.V, new Version(1, 9, 0, 0)) && !Update.Newer(up.V, new Version(1, 10, 0, 0)) && Update.Name(new Version(1, 4, 0, 0)) == "1.4" && Update.Read(rel("v2.0", "https://example.com/Electron.exe")) == null && Update.Read(rel("next", "x")) == null && Update.Read("{\"message\":\"Not Found\"}") == null);
         ok(AppVolume.Matches("Spotify.exe", "Spotify") && !AppVolume.Matches("Spotify.exe", "") && !AppVolume.Matches("Chrome", "Discord"));
         // a preview keeps the shape of its window
+        ok(Photo.Cover(4000, 3000, 1500, 150) == new Size(1500, 1125) && Photo.Cover(8000, 100, 1500, 150) == new Size(12000, 150)); // fills the bar, keeps its shape
+        string shotAt = Path.Combine(Settings.Dir, "test.png"); using (var b = new System.Drawing.Bitmap(60, 90)) { for (int i = 0; i < 60; i++) b.SetPixel(i, 70, System.Drawing.Color.FromArgb(255, i * 4, 255 - i * 4, 0)); b.Save(shotAt); }
+        string own = Photo.Keep(shotAt), ownAt = Path.Combine(Settings.Dir, own); double part = Photo.Best(ownAt, 600, 40);
+        using (var b = Photo.Strip(ownAt, 640, 80, part, 20)) ok(b.Width == 640 && b.Height == 80 && part > .5 && part < 1 && Photo.File(new Settings { Photo = own }) == ownAt && Settings.Parse("{\"Photo\":\"..\\\\x.jpg\"}").Photo == "x.jpg");
+        Photo.Forget(""); File.Delete(shotAt); ok(!File.Exists(ownAt) && Photo.File(new Settings { Photo = own }) == null);
         ok(Preview.Fit(new Size(1920, 1080), new Rect(10, 10, 192, 200)) == new Rect(10, 56, 192, 108) && Preview.Fit(new Size(50, 50), new Rect(0, 0, 100, 100)) == new Rect(25, 25, 50, 50));
+        // an app counts as loaded once something stands still in its window; an empty one gets more time, a film does not hold it up for ever
+        Func<double, Func<int, double, int>, double> loaded = (stop, f) => { var pw = new Painted(); for (double at = 0; at < stop; at += .1) { double when = at; if (pw.Feed(at, Enumerable.Range(0, 1296).Select(i => f(i, when)).ToArray())) return Math.Round(at, 1); } return -1; };
+        Func<int, double, int> page = (i, at) => i % 7 == 0 ? 0xFFFFFF : 0x202020;
+        ok(loaded(3, page) <= .2 && loaded(1, (i, at) => 0xFFFFFF) == -1 && loaded(3, (i, at) => 0xFFFFFF) >= 1.8 && loaded(5, (i, at) => at < 1 ? 0xFFFFFF : page(i, at)) >= 1.1);
+        ok(loaded(3, (i, at) => i < 200 ? page(i, at) : 0xFFFFFF) >= 1 && loaded(1, (i, at) => i * 40503 + (int)(at * 10) * 7919 & 0xFFFFFF) == -1 && loaded(3, (i, at) => i * 40503 + (int)(at * 10) * 7919 & 0xFFFFFF) > 0);
         // water: a push spreads, then everything comes to rest
         var rp = new Ripple(60, 300, 900, 13); rp.Hit(.5, .03, 400); for (int i = 0; i < 25; i++) rp.Step(.004); ok(Math.Abs(rp.At(.6)) > .01);
         bool moving = true; for (int i = 0; i < 2000; i++) moving = rp.Step(.004); ok(!moving && Math.Abs(rp.At(.5)) < .1);
