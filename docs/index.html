@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Electron taskbar</title>
+<meta name="claude:search" content="Website for Electron, a liquid replacement for the Windows taskbar. Visitors play with a working copy of the bar along the bottom of the page, drag widgets onto it, restyle it and download the app. Black, white and liquid chrome, giant stretching letters, blob previews and transitions that open like a drop of water.">
+<meta name="description" content="Electron replaces the Windows taskbar with one that moves like liquid. Live previews, your own Start menu, widgets and themes in one small file.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23101113'/%3E%3Cpath d='M3 22q8 0 10-7t6 0 10 7v4H3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@75..125,200..900&display=swap">
+<style>
+:root{color-scheme:only light;--ink:#0a0a0b;--coal:#0f1012;--silver:#e7e8ea;--accent:currentColor;--ease:cubic-bezier(.2,.9,.2,1)}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--ink)}
+body{margin:0;color:#fff;font:17px/1.55 'Mona Sans',system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}
+h2{font:600 clamp(40px,6.2vw,92px)/1 'Mona Sans',system-ui,sans-serif;letter-spacing:-.045em;text-wrap:balance}
+h2 .wd{display:inline-block;overflow:clip;overflow-clip-margin:.02em;padding:.06em .05em .2em 0;margin:-.06em -.05em -.2em 0;vertical-align:top}
+h2 .wd>i{display:inline-block;font-style:normal;transform-origin:0 100%;will-change:transform}
+p{max-width:52ch;text-wrap:pretty}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+:focus-visible{outline:3px solid #fff;outline-offset:3px;box-shadow:0 0 0 7px var(--ink)}
+svg{display:block}
+#sea{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+section{position:relative}
+.in{width:min(1320px,100% - 48px);margin-inline:auto}
+.edge{position:absolute;left:0;width:100%;height:220px;pointer-events:none;overflow:visible}
+.edge.top{bottom:calc(100% - 1px)}
+.edge.bot{top:calc(100% - 1px)}
+
+/* first screen */
+#top{height:100svh;min-height:560px;display:flex;flex-direction:column;justify-content:center;padding-bottom:110px;text-align:center}
+#word{display:flex;justify-content:center;width:100%;margin:0;font-family:'Mona Sans',system-ui,sans-serif;font-size:min(25.5vw,60svh);line-height:.9;letter-spacing:-.055em;user-select:none;white-space:nowrap}
+#word span{display:block;flex:none;will-change:transform;font-variation-settings:"wdth" 100,"wght" 600}
+#top p{margin:clamp(22px,4.5vh,52px) auto 0;font-size:clamp(18px,1.7vw,24px);line-height:1.4;font-weight:500;padding-inline:24px}
+.get{display:inline-flex;align-items:center;gap:14px;min-height:60px;padding:0 30px;border:0;border-radius:30px;background:#fff;color:var(--ink);font-weight:600;font-size:18px;text-decoration:none;transition:border-radius .5s var(--ease),padding .5s var(--ease),background .25s}
+.get:hover{border-radius:16px;padding-inline:42px}
+.get svg{width:22px;transition:transform .5s var(--ease)}.get:hover svg{transform:translateY(4px)}
+#top .get{margin:28px auto 0}
+
+/* previews scene */
+#previews{height:420vh;background:#fff;color:var(--ink);z-index:1}
+#stage{position:sticky;top:0;height:100svh;min-height:560px;overflow:hidden}
+#stage .say{position:absolute;left:max(24px,calc(50vw - 660px));top:max(84px,13vh);width:min(620px,42vw);z-index:2}
+#stage h2{font-size:clamp(38px,5.3vw,84px)}
+#stage .say p{margin-top:24px;font-size:19px}
+#scene{position:absolute;inset:0;width:100%;height:100%}
+#shot{position:absolute;left:0;top:0;transform-origin:50% 100%;border-radius:22px;overflow:hidden;color:#fff;opacity:0;will-change:transform,opacity;background:#1a1b1e}
+#shot>div{position:absolute;inset:0;padding:6%;will-change:opacity,transform}
+.talk{display:flex;flex-direction:column;justify-content:center;gap:5%}.talk i{height:15%;border-radius:99px 99px 99px 12px;background:#34363b;transform-origin:0 100%}.eq i{will-change:transform}.talk i.me{align-self:flex-end;background:#f2f2f3;border-radius:99px 99px 12px 99px;transform-origin:100% 100%}
+
+/* menus */
+#menus{padding:220px 0 240px}
+#menus .head{display:grid;grid-template-columns:1.25fr 1fr;gap:40px;align-items:end}
+#menus .head p{font-size:19px;padding-bottom:8px}
+.desk{display:grid;grid-template-columns:1.5fr 1fr 1fr;grid-template-rows:auto 1fr;gap:20px;margin-top:64px;align-items:stretch}
+.glass{background:rgba(16,17,19,.55);backdrop-filter:blur(30px) saturate(1.2);-webkit-backdrop-filter:blur(30px) saturate(1.2);border:1px solid rgba(255,255,255,.16);border-radius:28px;padding:24px}
+.desk .start{grid-row:span 2}
+.start input{width:100%;height:50px;border-radius:16px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);padding:0 18px;font-size:17px}
+.start input::placeholder{color:#c9cbd0}
+.start h3{font-size:16px;font-weight:600;margin:24px 0 12px}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:10px 6px}
+.app{border:0;background:none;border-radius:16px;padding:10px 4px;font-size:14px;display:grid;justify-items:center;gap:8px;transition:background .2s}
+.app:hover{background:rgba(255,255,255,.14)}
+.app svg{width:46px;height:46px;transition:transform .45s cubic-bezier(.3,1.8,.4,1)}.app:hover svg{transform:translateY(-4px) scale(1.12)}
+.none{padding:16px 0}
+.cal b{font-size:28px;font-weight:600;letter-spacing:-.03em;line-height:1.1}
+.cal .days{display:grid;grid-template-columns:repeat(7,1fr);margin-top:16px;text-align:center;font-size:14px;row-gap:4px}
+.cal .days span{display:grid;place-items:center;aspect-ratio:1;border-radius:50%}
+.cal .days .now{background:#fff;color:var(--ink);font-weight:700}
+.wx{background:linear-gradient(165deg,#fff,#c9ccd1);border-color:#fff;color:var(--ink);overflow:hidden;position:relative}
+.wx b{font-size:80px;font-weight:500;letter-spacing:-.06em;line-height:1;display:block;margin-top:4px}
+.wx i{position:absolute;right:-34px;top:-34px;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 35% 65%,#fff,#a4a8b0)}
+.wx .hrs{display:flex;justify-content:space-between;margin-top:20px;font-size:14px;font-weight:600;text-align:center}
+.qs{grid-column:span 2;display:grid;grid-template-columns:auto 1fr;gap:20px 26px;align-items:center}
+.tg{display:flex;gap:10px}
+.tg button{width:58px;height:58px;border-radius:50%;border:0;background:rgba(255,255,255,.16);display:grid;place-items:center;transition:border-radius .4s var(--ease),background .25s,color .25s}
+.tg button[aria-pressed=true]{background:#fff;color:var(--ink);border-radius:20px}
+.tg svg{width:24px}
+.sl{display:grid;gap:12px}
+.sl label{display:grid;grid-template-columns:66px 1fr;align-items:center;gap:12px;font-size:15px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;margin:0;border-radius:15px;background:linear-gradient(#fff,#fff) 0/var(--v,50%) 100% no-repeat rgba(255,255,255,.18);cursor:pointer;overflow:hidden}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:30px;background:#fff}
+input[type=range]::-moz-range-thumb{width:12px;height:30px;border:0;border-radius:0;background:#fff}
+
+/* widgets */
+#widgets{background:var(--silver);color:var(--ink);padding:130px 0 260px}
+#widgets .in>p{margin-top:22px;font-size:19px}
+.pile{display:flex;flex-wrap:wrap;gap:18px;margin-top:60px}
+.chip{touch-action:none;border:0;border-radius:26px;background:var(--coal);color:#fff;padding:20px 26px;min-height:96px;display:flex;align-items:center;cursor:grab;transition:transform .5s cubic-bezier(.3,1.7,.4,1),background .25s,color .25s;font-size:19px}
+.chip:hover{transform:translateY(-6px) rotate(-1.2deg)}
+.chip[aria-pressed=true]{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.chip .w{zoom:1.35;pointer-events:none}
+.ghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;background:var(--coal);color:#fff;border-radius:22px;padding:12px 18px;box-shadow:0 20px 50px #0006}
+.w{display:flex;align-items:center;gap:10px;font-size:12.5px;line-height:1.3;white-space:nowrap;text-align:left}
+.w b{display:block;font-weight:600;font-size:13px}
+.w .m{display:grid;grid-template-columns:auto 54px auto;gap:3px 8px;align-items:center}
+.w .m i{height:4px;border-radius:2px;background:linear-gradient(currentColor,currentColor) 0/var(--v) 100% no-repeat rgba(140,143,150,.4)}
+.w .art{width:32px;height:32px;border-radius:9px;background:conic-gradient(from 40deg,#fff,#5c5f66,#e2e4e8,#2b2d31,#fff)}
+.w svg{width:20px;height:20px}
+.w .big{font-size:18px;font-weight:600}
+
+/* style */
+#yours{background:var(--ink);padding:130px 0 300px}
+#yours .in{display:grid;grid-template-columns:1fr 1fr;gap:70px;align-items:start}
+#yours .in p{margin-top:22px;font-size:19px}
+fieldset{border:0;margin:0 0 26px;padding:0}
+legend,.lab{padding:0;font-weight:600;margin-bottom:10px;display:flex;justify-content:space-between;width:100%}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg label{position:relative;cursor:pointer}
+.seg input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;width:100%;height:100%}
+.seg span{display:grid;place-items:center;min-height:48px;padding:0 22px;border-radius:24px;background:rgba(255,255,255,.14);transition:border-radius .4s var(--ease),background .25s,color .25s}
+.seg input:checked+span{background:#fff;color:var(--ink);border-radius:14px;font-weight:600}
+.seg input:focus-visible+span{outline:3px solid #fff;outline-offset:3px}
+.seg .dot{width:48px;padding:0;background:var(--c)}
+.seg input:checked+.dot{background:var(--c);box-shadow:0 0 0 3px var(--ink),0 0 0 6px #fff}
+
+/* download */
+#download{background:#fff;color:var(--ink);padding:90px 0 190px}
+#download h2{font-size:clamp(46px,10vw,156px);line-height:.96}
+#download .row{display:grid;grid-template-columns:auto 1fr;gap:28px 60px;align-items:center;margin-top:48px}
+#download .get{background:var(--ink);color:#fff;min-height:92px;border-radius:46px;padding-inline:46px;font-size:clamp(20px,2vw,27px)}
+#download .get:hover{border-radius:22px;padding-inline:56px}
+#download .row p{font-weight:500}
+#msg{display:none;margin-top:22px;font-weight:600;font-size:18px}
+#download ol{list-style:none;margin:84px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:40px;counter-reset:s}
+#download li{counter-increment:s;padding-top:18px;border-top:1px solid #b9bbc0}
+#download li::before{content:counter(s);font-size:44px;font-weight:500;letter-spacing:-.04em;line-height:1;display:block;margin-bottom:14px}
+#download li b{display:block;font-size:20px}
+footer{margin-top:90px;font-size:15px;display:flex;flex-wrap:wrap;gap:8px 40px;justify-content:space-between}
+
+/* the bar */
+#bar{position:fixed;left:50%;width:max-content;bottom:14px;z-index:40;height:62px;display:flex;align-items:center;gap:4px;padding:0 9px;transform:translate(-50%,140px);color:var(--bi,#fff);--s:32px}
+#skin,#lines{position:absolute;pointer-events:none}
+#skin{inset:-200px;z-index:-1;backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);background:var(--bt,rgba(12,13,15,.7))}
+#lines{left:0;top:0;width:1px;height:1px;overflow:visible;z-index:-1}
+#lines path{fill:none;stroke:var(--bl,rgba(255,255,255,.4));stroke-width:1.3}
+.tile{flex:none;position:relative;display:grid;place-items:center;width:calc(var(--s) + 14px);height:58px;border:0;background:none;padding:0;border-radius:14px}
+.tile svg{width:var(--s);height:var(--s);will-change:transform;pointer-events:none}
+.tile::after{content:"";position:absolute;bottom:3px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:3px;background:currentColor;opacity:.75;transition:width .4s var(--ease),margin .4s var(--ease),background .2s}
+.tile.on::after{width:16px;margin-left:-8px;background:var(--accent);opacity:1}
+#go{width:44px;margin-right:6px}#go::after{display:none}
+#go i{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:#fff;color:#0a0a0b;will-change:transform}
+#go svg{width:20px;height:20px}
+#slots{flex:none;display:flex;align-items:center}
+#slots .slot{flex:none;padding:8px 12px;border:0;background:none;color:inherit;border-radius:14px;touch-action:none;cursor:grab}
+#slots .gap{flex:none;width:90px;height:40px;border-radius:14px;background:rgba(255,255,255,.16)}
+#peek{position:fixed;left:0;top:0;z-index:41;width:248px;height:178px;pointer-events:none;opacity:0;color:var(--bi,#fff);transform-origin:50% 100%;padding:14px;text-decoration:none;display:block}
+#peek b{font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
+#peek b svg{width:18px;height:18px}
+#peek .pic{margin-top:10px;height:118px;border-radius:12px;overflow:hidden}
+#pop{position:fixed;left:50%;bottom:92px;z-index:38;width:min(560px,100vw - 24px);max-height:calc(100svh - 120px);overflow:auto;transform:translate(-50%,60px) scale(.3,.1);transform-origin:var(--ox,20%) 100%;opacity:0;visibility:hidden;transition:transform .5s cubic-bezier(.25,1.25,.4,1),opacity .2s,visibility 0s .4s}
+#pop.open{transform:translate(-50%,0);opacity:1;visibility:visible;transition:transform .6s cubic-bezier(.25,1.25,.4,1),opacity .2s}
+#pop .glass{background:rgba(16,17,19,.84)}
+#drop{mix-blend-mode:difference;position:fixed;inset:0;width:100%;height:100%;z-index:50;pointer-events:none;display:none}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-new(root){z-index:2}
+#bar{view-transition-name:bar}::view-transition-group(bar){z-index:3}
+.desk{perspective:1400px}.desk>*{will-change:transform}
+#skip{position:fixed;left:16px;top:-80px;z-index:70;background:#fff;color:var(--ink);padding:14px 20px;border-radius:14px}#skip:focus{top:16px}
+
+@media(max-width:900px){
+ #stage .say{width:auto;right:24px;top:64px}#stage .say p{font-size:17px;margin-top:14px}
+ #menus .head,#yours .in{grid-template-columns:minmax(0,1fr);gap:24px}
+ .desk{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:40px}.desk .start{grid-column:span 2;grid-row:auto}
+ #download .row,#download ol{grid-template-columns:minmax(0,1fr)}#download ol{margin-top:56px;gap:28px}
+ #word{font-size:25vw}
+}
+@media(max-width:560px){
+ #bar{--s:27px;gap:0;height:56px}
+ #bar:has(.slot,.gap) a.tile:not(:nth-last-of-type(-n+2)){display:none}.tile{width:41px;height:52px}
+ .desk{grid-template-columns:minmax(0,1fr)}.desk>*{grid-column:auto!important}.qs{grid-template-columns:minmax(0,1fr)}.tg{justify-content:space-between}
+ .chip{padding:14px 16px;min-height:72px}.chip .w{zoom:1.1}
+ #download .get{padding-inline:28px;min-height:76px}
+ .in{width:calc(100% - 36px)}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}#previews{height:auto}}
+</style>
+</head>
+<body>
+<a id="skip" href="#download">Skip to the download</a>
+<canvas id="sea" aria-hidden="true"></canvas>
+
+<main>
+<section id="top" data-name="Electron">
+  <h1 id="word" aria-label="Electron"></h1>
+  <p>Swap the Windows taskbar for one that moves like liquid.<br>Try it: run your mouse along the bar below.</p>
+  <a class="get" href="https://github.com/pattybex/electron-taskbar/releases/latest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-6-5 6 6 6-6M4 21h16"/></svg>Get it on GitHub</a>
+</section>
+
+<section id="previews" data-name="Previews">
+  <svg class="edge top" fill="#fff" preserveAspectRatio="none"><path/></svg>
+  <div id="stage">
+    <div class="say"><h2>Previews pour out of the icon</h2><p>Point at an open app and its window rises out of the bar, live and still playing. Move away and it sinks back in.</p></div>
+    <svg id="scene" aria-hidden="true"><path fill="#0f1012"/><g></g></svg>
+    <div id="shot" aria-hidden="true"></div>
+  </div>
+  <svg class="edge bot" fill="#fff" preserveAspectRatio="none"><path/></svg>
+</section>
+
+<section id="menus" data-name="Menus">
+  <div class="in">
+    <div class="head"><h2>Press the Windows key</h2><p>Your apps and games open in groups you name yourself, behind blurred glass. Search, calendar, weather, sound and Wi‑Fi all get their own matching windows.</p></div>
+    <div class="desk">
+      <div class="glass start" id="menu"></div>
+      <div class="glass cal"></div>
+      <div class="glass wx"><i></i><span>Sample forecast</span><b>18°</b><span>Clear until tonight</span><div class="hrs"><span>14<br>19°</span><span>16<br>18°</span><span>18<br>16°</span><span>20<br>13°</span></div></div>
+      <div class="glass qs"><div class="tg"></div><div class="sl"><label>Sound<input type="range" value="64" id="snd"></label><label>Music<input type="range" value="38" id="mus"></label></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="widgets" data-name="Widgets">
+  <svg class="edge top" fill="#e7e8ea" preserveAspectRatio="none"><path/></svg>
+  <div class="in"><h2>Drop a widget on the bar</h2>
+  <p>Drag one down to the bar and the icons slide aside to let it in. Drag it back off when you've had enough. Clicking works too.</p>
+  <div class="pile"></div></div>
+</section>
+
+<section id="yours" data-name="Your style">
+  <svg class="edge top" fill="#0a0a0b" preserveAspectRatio="none"><path/></svg>
+  <div class="in">
+    <div><h2>Make it look like yours</h2><p>These are settings from the app. Change one and watch the bar at the bottom of this page. On your PC it slides away while you use an app and comes back when you touch the edge of the screen.</p></div>
+    <form>
+      <fieldset><legend>Style</legend><div class="seg" id="f-style"></div></fieldset>
+      <fieldset><legend>Accent colour</legend><div class="seg" id="f-accent"></div></fieldset>
+      <fieldset><legend>When you point at an app</legend><div class="seg" id="f-hover"></div></fieldset>
+      <fieldset><label class="lab" for="size">Icon size</label><input type="range" id="size" min="20" max="42" value="32"></fieldset>
+      <fieldset><label class="lab" for="round">Corner roundness</label><input type="range" id="round" min="0" max="31" value="20"></fieldset>
+    </form>
+  </div>
+</section>
+
+<section id="download" data-name="Download">
+  <svg class="edge top" fill="#fff" preserveAspectRatio="none"><path/></svg>
+  <div class="in">
+    <h2>Give your taskbar a pulse</h2>
+    <div class="row"><a class="get" href="https://github.com/pattybex/electron-taskbar/releases/latest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-6-5 6 6 6-6M4 21h16"/></svg>Get it on GitHub</a>
+    <p>Free, for 64-bit Windows 11. One 261 KB file with no installer and no account. The button opens its GitHub page, where Electron.exe is under Assets.</p></div>
+    <p id="msg" role="status"></p>
+    <ol>
+      <li><b>Put it in its own folder</b>Electron keeps its settings beside itself, so give it somewhere to live.</li>
+      <li><b>Open Electron.exe</b>It's a new app without a paid signature, so Windows may warn you. If you're happy to run it, choose More info, then Run anyway.</li>
+      <li><b>Change your mind any time</b>Quit from its settings and the normal Windows taskbar comes straight back.</li>
+    </ol>
+    <footer><span>Electron taskbar</span><a href="https://github.com/pattybex/electron-taskbar">Source code</a><span>The bar on this page is a web copy with sample apps. Not connected to Microsoft or the Electron framework.</span></footer>
+  </div>
+</section>
+</main>
+
+<div id="pop"></div>
+<a id="peek" tabindex="-1" aria-hidden="true"></a>
+<nav id="bar" aria-label="Page sections"><div id="skin"></div><svg id="lines" aria-hidden="true"><path/></svg></nav>
+<svg id="drop" aria-hidden="true"><path fill-rule="evenodd"/></svg>
+
+<script>
+{
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t;
+const ease = t => t * t * (3 - 2 * t), span = (v, a, b) => ease(clamp((v - a) / (b - a)));
+// A spring is {x, v, to}. Everything that moves on this page uses one.
+const spring = x => ({ x, v: 0, to: x });
+const step = (s, dt, k = 220, c = 20) => { if (calm) { s.x = s.to; return s.x; } s.v += ((s.to - s.x) * k - s.v * c) * dt; return s.x += s.v * dt; };
+
+/* ---------- icons: drawn here, so no one else's logos ---------- */
+const G = {
+  drop: '<path d="M16 6c5 6 7 9 7 12.500a7 7 0 0 1-14 0C9 15 11 12 16 6z" fill="#fff"/>',
+  window: '<rect x="6.500" y="8" width="19" height="16" rx="3.500" fill="#fff"/><path d="M6.500 13h19" stroke="#26282c" stroke-width="2"/>',
+  grid: '<g fill="#fff"><rect x="8" y="8" width="7" height="7" rx="2"/><rect x="17" y="8" width="7" height="7" rx="2"/><rect x="8" y="17" width="7" height="7" rx="2"/><rect x="17" y="17" width="7" height="7" rx="2" opacity=".5"/></g>',
+  puzzle: '<g fill="#fff"><rect x="7" y="7" width="18" height="8" rx="4"/><circle cx="11" cy="21" r="4" opacity=".5"/><rect x="17" y="17" width="8" height="8" rx="3"/></g>',
+  brush: '<g stroke="#fff" stroke-width="2.400" stroke-linecap="round"><path d="M8 11h16M8 21h16" opacity=".5"/></g><circle cx="19.500" cy="11" r="3.600" fill="#fff"/><circle cx="12.500" cy="21" r="3.600" fill="#fff"/>',
+  down: '<path d="M16 7v12m-5.500-5 5.500 5.500 5.500-5.500M9 25h14" fill="none" stroke="#fff" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>',
+  music: '<path d="M13 22V9.500l10-2V20" fill="none" stroke="#fff" stroke-width="2.400"/><circle cx="10.500" cy="22" r="3" fill="#fff"/><circle cx="20.500" cy="20" r="3" fill="#fff"/>',
+  files: '<path d="M6 10a2 2 0 0 1 2-2h5l2.500 3H24a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z" fill="#fff" opacity=".5"/><path d="M6 15h20v7a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z" fill="#fff"/>',
+  web: '<circle cx="16" cy="16" r="9" fill="none" stroke="#fff" stroke-width="2.200"/><path d="M7 16h18M16 7c-6 6-6 12 0 18 6-6 6-12 0-18z" fill="none" stroke="#fff" stroke-width="1.800"/>',
+  chat: '<path d="M8 8h16a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-9l-5 4v-4H8a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3z" fill="#fff"/>',
+  game: '<rect x="5" y="10" width="22" height="13" rx="6.500" fill="#fff"/><path d="M11 13.500v6M8 16.500h6" stroke="#26282c" stroke-width="2.200"/><circle cx="21" cy="16.500" r="2" fill="#26282c"/>',
+  photo: '<circle cx="21" cy="11" r="3" fill="#fff" opacity=".5"/><path d="m5 24 7-10 5 6 3-3 7 7z" fill="#fff"/>',
+  note: '<path d="M10 11h12M10 16h12M10 21h7" stroke="#fff" stroke-width="2.400" stroke-linecap="round"/>',
+  mail: '<rect x="6" y="9" width="20" height="14" rx="3" fill="#fff"/><path d="m7 11 9 6 9-6" fill="none" stroke="#26282c" stroke-width="2"/>',
+};
+const icon = (n, at = '') => `<svg viewBox="0 0 32 32" ${at}><rect x=".4" y=".4" width="31.200" height="31.200" rx="9" fill="#26282c" stroke="#fff" stroke-opacity=".16" stroke-width=".8"/>${G[n]}</svg>`;
+const line = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+
+/* ---------- liquid background ---------- */
+const sea = $('#sea'), gl = sea.getContext('webgl', { antialias: false, alpha: false });
+let draw = () => {};
+const mouse = { x: innerWidth / 2, y: innerHeight * .45, in: false }, push = [spring(.5), spring(.5)], stir = spring(0);
+if (gl) {
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision highp float;uniform vec2 r,m;uniform float t,s,k,f;
+  float h(vec2 p){for(float i=1.;i<6.;i++){p+=sin(p.yx*(1.+i*.12)+t*(.13+i*.03)+i*2.1)*.64;}return sin(p.x*1.05)+cos(p.y*1.15);}
+  void main(){vec2 q=gl_FragCoord.xy/r,p=(gl_FragCoord.xy-.5*r)/r.y*2.;p.y+=s;
+   vec2 d=(q-m)*vec2(r.x/r.y,1.);float D=length(d),g=exp(-D*D*8.);p-=d*g*(1.4+k*.5);
+   p+=normalize(d+1e-4)*sin(D*26.-t*7.)*exp(-D*5.)*k*.05;
+   float e=.012,a=h(p),x=h(p+vec2(e,0.))-a,y=h(p+vec2(0.,e))-a;
+   vec3 n=normalize(vec3(-x/e,-y/e,1.9));
+   // A dark room with two soft strip lights, reflected in the surface.
+   vec3 R=reflect(vec3(0.,0.,-1.),n);
+   float b1=smoothstep(.34,.0,abs(R.y-.52+R.x*.25)),b2=smoothstep(.2,.0,abs(R.x+.62-R.y*.3)),rim=pow(1.-n.z,2.);
+   float v=.035+.07*smoothstep(-1.,1.,R.y)+b1*b1*.62+b2*b2*.4+rim*.3;
+   float c=smoothstep(.75,.15,length((q-vec2(.5,.52))*vec2(1.,1.25)));
+   v*=mix(1.,.42,c*f);
+   gl_FragColor=vec4(vec3(v)*vec3(.97,.985,1.02)+(fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5)-.5)*.012,1.);}`));
+  gl.linkProgram(p); gl.useProgram(p);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.bindAttribLocation(p, 0, 'a'); gl.vertexAttribPointer(gl.getAttribLocation(p, 'a'), 2, gl.FLOAT, false, 0, 0);
+  const u = n => gl.getUniformLocation(p, n), ur = u('r'), um = u('m'), ut = u('t'), us = u('s'), uk = u('k'), uf = u('f');
+  draw = t => {
+    // Soft shapes do not need full resolution; this keeps the page light.
+    const k = Math.min(1, 1100 / innerWidth), w = Math.round(innerWidth * k), hh = Math.round(innerHeight * k);
+    if (sea.width !== w || sea.height !== hh) { sea.width = w; sea.height = hh; gl.viewport(0, 0, w, hh); }
+    gl.uniform2f(ur, w, hh); gl.uniform2f(um, push[0].x, push[1].x); gl.uniform1f(ut, t); gl.uniform1f(us, -scrollY / innerHeight * .5); gl.uniform1f(uk, Math.min(1.5, stir.x)); gl.uniform1f(uf, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+}
+
+/* ---------- the word ---------- */
+const word = $('#word'), letters = [...'Electron'].map(c => { const e = document.createElement('span'); e.textContent = c; e.ariaHidden = true; word.append(e); return { e, wide: spring(calm ? 100 : 75), heavy: spring(calm ? 600 : 200), up: spring(calm ? 0 : 140) }; });
+function stretch(t, dt) {
+  const box = word.getBoundingClientRect(); if (box.bottom < -50) return;
+  const near = mouse.in && mouse.y < innerHeight - 90;
+  let pull = letters.map((l, i) => {
+    const x = near ? mouse.x : innerWidth * (.5 + .42 * Math.sin(t * .55)), cx = box.left + box.width * (i + .5) / 8;
+    return Math.exp(-(((x - cx) / (innerWidth * .15)) ** 2)) * (near ? 1 : .8);
+  });
+  const mean = pull.reduce((a, b) => a + b) / 8;
+  letters.forEach((l, i) => {
+    if (!calm && t < .12 + i * .06) return;
+    if (!calm) { l.wide.to = clamp(98 + (pull[i] - mean) * 46, 75, 125); l.heavy.to = clamp(560 + (pull[i] - mean) * 480, 240, 880); l.up.to = 0; }
+    step(l.wide, dt, 130, 15); step(l.heavy, dt, 130, 17); step(l.up, dt, 120, 13);
+    l.e.style.fontVariationSettings = `"wdth" ${clamp(l.wide.x, 75, 125).toFixed(1)},"wght" ${clamp(l.heavy.x, 200, 900).toFixed(0)}`;
+    const go = calm ? 0 : clamp(scrollY / innerHeight), side = (i - 3.5) / 3.5;
+    l.e.style.transform = `translate(${(side * go * go * innerWidth * .3).toFixed(1)}px,${(l.up.x - go * (70 + 150 * (1 - side * side))).toFixed(1)}px) rotate(${(side * go * 16).toFixed(2)}deg)`;
+    l.e.style.opacity = calm ? 1 : clamp((140 - l.up.x) / 110) * clamp(1.25 - go * 1.5);
+    l.e.style.filter = go > .02 ? `blur(${(go * 14).toFixed(1)}px)` : l.up.x > 6 ? `blur(${(l.up.x * .1).toFixed(1)}px)` : '';
+  });
+}
+
+/* ---------- section edges sag and wobble with the scroll ---------- */
+const edges = $$('.edge').map(e => ({ e, p: $('path', e), top: e.classList.contains('top'), s: spring(0) }));
+let lastY = scrollY, speed = 0;
+function wobble(dt) {
+  speed = mix(speed, (scrollY - lastY) / Math.max(dt, .004), .2); lastY = scrollY;
+  for (const g of edges) {
+    const r = g.e.getBoundingClientRect(); if (r.bottom < -200 || r.top > innerHeight + 260) continue;
+    const at = clamp((g.top ? r.bottom : innerHeight - r.top) / innerHeight);
+    g.s.to = calm ? 40 : Math.sin(at * Math.PI) * 120 + clamp(speed * .035, -70, 70);
+    step(g.s, dt, 90, 9);
+    const W = r.width, H = 220, d = clamp(g.s.x, -60, 215);
+    g.p.setAttribute('d', g.top ? `M0 ${H}C${W * .22} ${H} ${W * .3} ${H - d} ${W / 2} ${H - d}S${W * .78} ${H} ${W} ${H}V${H + 90}H0Z` : `M0 0C${W * .22} 0 ${W * .3} ${d} ${W / 2} ${d}S${W * .78} 0 ${W} 0V-90H0Z`);
+  }
+}
+
+/* ---------- a blob joined to the bar by a neck, used big and small ---------- */
+function blob(x, y, w, h, r, lift, neck, cx = x) { // y = the bar's top edge, lift = clear space under the blob
+  const b = y - lift, t = b - h, l = cx - w / 2, R = cx + w / 2; r = Math.min(r, w / 2, h / 2);
+  const n = Math.min(neck, w / 2 - r * .4), f = n * .9;
+  return `M${x - n - f} ${y + 1}C${x - n} ${y} ${x - n} ${b} ${Math.max(l + r, x - n - f)} ${b}L${l + r} ${b}Q${l} ${b} ${l} ${b - r}V${t + r}Q${l} ${t} ${l + r} ${t}H${R - r}Q${R} ${t} ${R} ${t + r}V${b - r}Q${R} ${b} ${R - r} ${b}L${Math.min(R - r, x + n + f)} ${b}C${x + n} ${b} ${x + n} ${y} ${x + n + f} ${y + 1}Z`;
+}
+
+/* ---------- previews scene, driven by the scroll ---------- */
+const scene = $('#scene'), sceneP = $('path', scene), sceneG = $('g', scene), shot = $('#shot');
+const five = ['files', 'web', 'music', 'chat', 'game']; sceneG.innerHTML = five.map(n => icon(n, 'width="1" height="1"')).join('');
+const shots = [
+  `<div style="background:linear-gradient(160deg,#4a4d54,#17181a 75%);display:flex;flex-direction:column;justify-content:space-between"><div style="display:flex;gap:5%;align-items:center;flex:1"><div style="width:38%;aspect-ratio:1;border-radius:8%;background:conic-gradient(from 40deg,#fff,#5c5f66,#e2e4e8,#2b2d31,#fff)"></div>
+   <div style="flex:1;display:flex;align-items:center;gap:3%;height:46%" class="eq">${'<i style="flex:1;height:100%;border-radius:20px;background:#fff"></i>'.repeat(13)}</div></div><div style="height:2.500%;border-radius:9px;background:linear-gradient(#fff,#fff) 0/42% 100% no-repeat #ffffff40"></div></div>`,
+  `<div class="talk"><i style="width:46%"></i><i style="width:62%"></i><i class="me" style="width:40%"></i><i style="width:34%"></i><i class="me" style="width:56%"></i></div>`,
+  `<div style="padding:0;background:linear-gradient(#cfd2d7,#f4f4f5 58%,#33353a 58%,#141517)"><svg viewBox="0 0 500 300" width="100%" height="100%"><g class="road" fill="#f4f4f5"></g><path d="M212 262q0-34 38-34t38 34v12h-76z" fill="#0a0a0b"/><path d="M226 246q4-10 24-10t24 10z" fill="#9a9da4"/></svg></div>`,
+];
+shot.innerHTML = shots.join('');
+const road = $('.road', shot), panes = [...shot.children];
+const prev = $('#previews'), stage = $('#stage'), out = spring(0), at = spring(2), body = spring(2), show = [spring(1), spring(0), spring(0)], stops = [2, 3, 4], lifts = five.map(() => spring(0));
+function pour(t, dt) {
+  const r = prev.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return;
+  const W = stage.clientWidth, H = stage.clientHeight, small = W < 900, p = calm ? .2 : clamp(-r.top / Math.max(1, r.height - H));
+  const pick = p < .36 ? 0 : p < .62 ? 1 : 2;
+  out.to = calm || (p > .05 && p < .9) ? 1 : 0; if (out.x < .03 && !out.to) at.x = body.x = stops[pick];
+  at.to = body.to = stops[pick];
+  // The neck leads and the window follows, so it stretches like something wet.
+  step(at, dt, 120, 17); step(body, dt, 60, 13); show.forEach((q, i) => { q.to = i === pick ? 1 : 0; step(q, dt, 90, 18); });
+  const o = clamp(step(out, dt, out.to ? 95 : 150, out.to ? 13.5 : 22), 0, 1.12), c = clamp(o);
+  const s = small ? Math.min(58, W / 6.8) : Math.min(104, W * .066), gap = s * .34, mid0 = small ? W / 2 : W * .725, top = H - (small ? 180 : 215) - s * .1;
+  const xOf = i => mid0 + (i - 2) * (s + gap), x = xOf(at.x), lag = at.x - body.x;
+  const bw = Math.min(small ? W - 40 : W * .47, 720, (H - (small ? 480 : 320)) * 1.62), bh = bw * .6;
+  const cx = mix(x, clamp(mix(mid0, xOf(body.x), .22), bw / 2 + 12, W - bw / 2 - 12), span(o, .1, .8));
+  const w = mix(s * .5, bw, clamp(o, 0, 1.05) ** 1.25) * (1 + Math.min(.05, Math.abs(lag) * .06)), h = mix(4, bh, o) * (1 - Math.min(.05, Math.abs(lag) * .05)), lift = 26 * span(o, .55, 1), swell = 30 * Math.sin(c * Math.PI) + 11 * c + Math.abs(at.v) * 2;
+  let d = `M-20 ${H + 20}V${top + 40}Q-20 ${top} 20 ${top}L${x - s * 2} ${top}C${x - s} ${top} ${x - s * .8} ${top - swell} ${x} ${top - swell}S${x + s} ${top} ${x + s * 2} ${top}H${Math.max(W - 20, x + s * 2)}Q${W + 20} ${top} ${W + 20} ${top + 40}V${H + 20}Z`;
+  if (o > .015) d += blob(clamp(x, cx - bw / 2 + 40 + s * .35, cx + bw / 2 - 40 - s * .35), top - swell + 6, w, h, mix(90, 38, c), lift, mix(s * .4, s * .2, c), cx);
+  sceneP.setAttribute('d', d);
+  [...sceneG.children].forEach((e, i) => {
+    const l = lifts[i]; l.to = Math.exp(-((i - at.x) ** 2) * 2.2) * c; step(l, dt, 200, 16);
+    const k = s * (1 + .24 * l.x); e.setAttribute('width', k); e.setAttribute('height', k); e.setAttribute('x', xOf(i) - k / 2); e.setAttribute('y', top + s * .32 + s - k - 7 * l.x);
+  });
+  const m = bw * .032; shot.style.width = bw - m * 2 + 'px'; shot.style.height = bh - m * 2 + 'px';
+  shot.style.opacity = Math.max(.002, span(o, .6, .97)); // never quite 0, so it is painted before it is needed
+  shot.style.transform = `translate(${cx - bw / 2 + m}px,${top - swell + 6 - lift - bh + m}px) scale(${mix(.8, 1, c)})`;
+  panes.forEach((e, i) => { const v = clamp(show[i].x), far = i - pick; e.style.opacity = Math.max(.002, span(v, .5, .95)); e.style.transform = `translateX(${(far * (1 - v) * 14).toFixed(2)}%) scale(${mix(1.08, 1, v).toFixed(3)})`; });
+  if (calm) return;
+  $$('.eq i', shot).forEach((e, i) => e.style.transform = `scaleY(${.18 + .8 * Math.abs(Math.sin(t * (1.7 + i * .21) + i * 1.9) * Math.cos(t * .9 + i))})`);
+  $$('.talk i', shot).forEach((e, i) => { const v = clamp(show[1].x * 2.4 - i * .3); e.style.transform = `scale(${v})`; e.style.opacity = v; });
+  road.innerHTML = Array.from({ length: 6 }, (_, i) => { const z = ((i / 6 + t * .35) % 1) ** 2.4, y = 176 + z * 130, q = 2 + z * 12; return `<path d="M${250 - q * .5} ${y}h${q}l${q * .2} ${q * 2.4}h${-q * 1.4}z"/>`; }).join('');
+}
+
+/* ---------- headings rise word by word; menus tip up into place ---------- */
+const soft = 'cubic-bezier(.16,1,.3,1)';
+if (!calm) {
+  const seen = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return; seen.unobserve(e.target);
+    $$('.wd>i', e.target).forEach((w, i) => w.animate([{ transform: 'translateY(115%) rotate(7deg)' }, { transform: 'none' }], { duration: 1100, delay: i * 75, easing: soft, fill: 'both' }));
+  }), { threshold: .35 });
+  $$('h2').forEach(h => {
+    h.ariaLabel = h.textContent; h.innerHTML = h.textContent.split(' ').map(w => `<span class="wd" aria-hidden="true"><i>${w}</i></span>`).join(' ');
+    $$('.wd>i', h).forEach(w => w.style.transform = 'translateY(115%)'); seen.observe(h);
+  });
+}
+const desk = [...$('.desk').children].map(e => ({ e, k: spring(0) }));
+function tip(dt) {
+  if (calm) return; const r = $('.desk').getBoundingClientRect(); if (r.top > innerHeight * 1.3 || r.bottom < -100) return;
+  desk.forEach((o, i) => {
+    o.k.to = r.top < innerHeight * .86 ? 1 : 0; o.wait = o.k.to ? (o.wait ?? i * .09) - dt : undefined; if (o.wait > 0) o.k.to = 0;
+    const v = step(o.k, dt, 70, 13), q = 1 - v;
+    o.e.style.transform = Math.abs(q) < .001 ? '' : `translateY(${(q * 220).toFixed(1)}px) rotateX(${(-q * 34).toFixed(2)}deg) scale(${(1 - q * .14).toFixed(3)})`; o.e.style.opacity = clamp(v * 1.8, .002);
+  });
+}
+
+/* ---------- menus ---------- */
+const groups = { Favourites: [['files', 'Files'], ['web', 'Browser'], ['music', 'Music'], ['chat', 'Chat'], ['photo', 'Photos']], 'Friday games': [['game', 'Kart night'], ['drop', 'Deep sea'], ['brush', 'Paint war']], School: [['note', 'Notes'], ['mail', 'Mail'], ['window', 'Slides']] };
+function menu(el) {
+  el.innerHTML = '<input type="search" placeholder="Search apps and games" aria-label="Search the sample apps"><div></div>';
+  const list = el.lastChild, q = el.firstChild;
+  const show = () => {
+    const f = q.value.trim().toLowerCase();
+    list.innerHTML = Object.entries(groups).map(([g, a]) => [g, a.filter(x => x[1].toLowerCase().includes(f))]).filter(x => x[1].length).map(([g, a]) => `<h3>${g}</h3><div class="apps">${a.map(x => `<button class="app" type="button">${icon(x[0])}${x[1]}</button>`).join('')}</div>`).join('') || '<p class="none">No sample app by that name. Try “music”.</p>';
+  };
+  q.oninput = show; show();
+  // Opening an app in the real thing sends a drop of water across the screen.
+  list.onclick = e => { const b = e.target.closest('.app'); if (b) { const r = $('svg', b).getBoundingClientRect(); splash(r.x + r.width / 2, r.y + r.height / 2, '#fff'); } };
+}
+menu($('#menu'));
+const pop = $('#pop'); pop.innerHTML = '<div class="glass start"></div>'; menu(pop.firstChild);
+{
+  const n = new Date(), first = (new Date(n.getFullYear(), n.getMonth(), 1).getDay() + 6) % 7, days = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
+  $('.cal').innerHTML = `<b>${n.toLocaleDateString('en-GB', { month: 'long' })}</b><div class="days">${[...'MTWTFSS'].map(d => `<span>${d}</span>`).join('')}${'<span></span>'.repeat(first)}${Array.from({ length: days }, (_, i) => `<span${i + 1 === n.getDate() ? ' class="now"' : ''}>${i + 1}</span>`).join('')}</div>`;
+}
+const wifi = '<path d="M3 9.500a13 13 0 0 1 18 0M6.500 13.500a8 8 0 0 1 11 0M10 17.200a3 3 0 0 1 4 0"/>', speaker = '<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>';
+$('.tg').innerHTML = [['Wi-Fi', wifi, 1], ['Bluetooth', '<path d="m7 8 10 8-5 4V4l5 4-10 8"/>', 1], ['Microphone', '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', 0]].map(x => `<button type="button" aria-label="${x[0]}" aria-pressed="${!!x[2]}">${line(x[1])}</button>`).join('');
+$('.tg').onclick = e => { const b = e.target.closest('button'); if (b) b.ariaPressed = b.ariaPressed !== 'true'; };
+const fill = e => e.style.setProperty('--v', (e.value - e.min) / ((e.max || 100) - e.min) * 100 + '%');
+$$('input[type=range]').forEach(e => { fill(e); e.addEventListener('input', () => fill(e)); });
+
+/* ---------- the bar ---------- */
+const bar = $('#bar'), skin = $('#skin'), lineP = $('#lines path'), peek = $('#peek');
+const look = { hover: 'Calm', size: 32, round: 20 };
+const spots = [['top', 'drop'], ['previews', 'window'], ['menus', 'grid'], ['widgets', 'puzzle'], ['yours', 'brush'], ['download', 'down']];
+bar.insertAdjacentHTML('beforeend', `<button class="tile" id="go" type="button" aria-label="Open the sample Start menu" aria-expanded="false"><i>${line('<rect x="4" y="4" width="6" height="6" rx="1.500" fill="currentColor"/><rect x="14" y="4" width="6" height="6" rx="1.500" fill="currentColor"/><rect x="4" y="14" width="6" height="6" rx="1.500" fill="currentColor"/><rect x="14" y="14" width="6" height="6" rx="1.500" fill="currentColor"/>')}</i></button>`
+  + spots.map(([id, ic]) => `<a class="tile" href="#${id}" aria-label="${$('#' + id).dataset.name}">${icon(ic)}</a>`).join('') + '<div id="slots"></div>');
+const tiles = $$('.tile', bar).map(e => ({ e, pic: e.firstElementChild, k: spring(0) })), go = $('#go'), slots = $('#slots');
+const B = { w: spring(0), y: spring(calm ? 0 : 140), x: spring(0), a: spring(0), out: spring(0), px: spring(0), nx: spring(0) };
+let hot = null, leaveAt = 0;
+
+const pics = {
+  top: 'linear-gradient(150deg,#3a3c41,#0f1012)|<b style="font-size:32px;font-weight:600;letter-spacing:-.05em;color:#fff">Electron</b>',
+  previews: '#f2f2f3|<div style="width:74px;height:46px;border-radius:12px;background:#0f1012;margin-bottom:26px"></div>',
+  menus: 'linear-gradient(150deg,#3a3c41,#0f1012)|<div style="display:grid;grid-template-columns:repeat(4,24px);gap:8px">' + ['files', 'web', 'music', 'chat', 'game', 'photo', 'note', 'mail'].map(n => icon(n)).join('') + '</div>',
+  widgets: '#e7e8ea|<div style="background:#0f1012;color:#fff;border-radius:14px;padding:10px 16px;font-weight:600;transform:rotate(-5deg)">18° Clear</div>',
+  yours: '#0f1012|<div style="display:flex;gap:8px">' + ['#fff', '#b4b7bd', '#6a6d74', '#33353a'].map(c => `<i style="width:30px;height:30px;border-radius:50%;background:${c}"></i>`).join('') + '</div>',
+  download: '#f2f2f3|<div style="width:56px">' + icon('down') + '</div>',
+};
+function point(tile) {
+  if (tile === hot) return; hot = tile; if (!tile) { B.out.to = 0; return; }
+  const id = tile.e.hash?.slice(1); if (!id) { hot = null; B.out.to = 0; return; }
+  const [bg, inner] = pics[id].split('|');
+  peek.href = '#' + id; peek.innerHTML = `<b>${icon(spots.find(s => s[0] === id)[1])}${$('#' + id).dataset.name}</b><div class="pic" style="background:${bg};display:grid;place-items:center">${inner}</div>`;
+  B.px.to = B.nx.to = mid(tile.e); if (B.out.x < .05) { B.px.x = B.nx.x = B.px.to; } B.out.to = 1;
+}
+const mid = e => { const r = e.getBoundingClientRect(); return r.x + r.width / 2; };
+let hold = false;
+addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.in = e.pointerType !== 'touch'; stir.v += Math.hypot(e.movementX || 0, e.movementY || 0) * .035; push[0].to = e.clientX / innerWidth; push[1].to = 1 - e.clientY / innerHeight; });
+document.documentElement.addEventListener('pointerleave', () => { mouse.in = false; push[0].to = push[1].to = .5; });
+peek.onpointerenter = () => hold = true; peek.onpointerleave = () => hold = false;
+
+// Outline: a rounded box whose points are pushed outward near the mouse.
+function outline(w, h, r, mx, amp) {
+  const pts = [], put = (x, y, nx, ny) => { const g = Math.exp(-(((x - mx) / 46) ** 2)) * amp; pts.push((x + nx * g * .6).toFixed(1) + ' ' + (y + ny * g * (ny > 0 ? .3 : 1)).toFixed(1)); };
+  const run = (x0, y0, x1, y1, nx, ny) => { const n = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 9)); for (let i = 0; i <= n; i++) put(mix(x0, x1, i / n), mix(y0, y1, i / n), nx, ny); };
+  const bend = (cx, cy, a) => { if (r < 1) return; for (let i = 1; i < 9; i++) { const q = a + i / 9 * Math.PI / 2; put(cx + Math.cos(q) * r, cy + Math.sin(q) * r, Math.cos(q), Math.sin(q)); } };
+  run(r, 0, w - r, 0, 0, -1); bend(w - r, r, -Math.PI / 2); run(w, r, w, h - r, 1, 0); bend(w - r, h - r, 0); run(w - r, h, r, h, 0, 1); bend(r, h - r, Math.PI / 2); run(0, h - r, 0, r, -1, 0); bend(r, r, Math.PI);
+  return 'M' + pts.join('L') + 'Z';
+}
+function barFrame(t, dt) {
+  const w = bar.offsetWidth, h = bar.offsetHeight, base = innerHeight - 14 - h;
+  if (t > .75) B.y.to = 0;
+  B.w.to = w; if (!B.w.x) B.w.x = w;
+  step(B.y, dt, 170, 17); step(B.w, dt, 190, 19);
+  const left = innerWidth / 2 - w / 2, over = mouse.in && mouse.y > base - 26 && mouse.x > left - 10 && mouse.x < left + w + 10;
+  bar.style.transform = `translate(-50%,${B.y.x.toFixed(2)}px)`;
+  const fx = look.hover, big = fx === 'Bouncy' ? .5 : fx === 'Calm' ? .26 : 0;
+  if (over) B.x.to = mouse.x - left; else if (B.a.x < .5) B.x.x = B.x.to;
+  if (over && B.a.x < .5 && B.a.to === 0) B.x.x = B.x.to;
+  B.a.to = over && fx !== 'Off' ? 11 : 0;
+  step(B.x, dt, 300, 28); step(B.a, dt, fx === 'Bouncy' ? 260 : 200, fx === 'Bouncy' ? 11 : 20);
+  let best = null;
+  for (const o of tiles) {
+    const c = left + o.e.offsetLeft + o.e.offsetWidth / 2, d = Math.abs(mouse.x - c);
+    if (over && d < o.e.offsetWidth / 2 + 2) best = o;
+    o.k.to = over ? Math.exp(-((d / 52) ** 2)) : 0; step(o.k, dt, 280, fx === 'Bouncy' ? 12 : 24);
+    const g = o.k.x * big * (o.e === go ? .6 : 1);
+    o.pic.style.transform = `translateY(${(-g * 16).toFixed(2)}px) scale(${(1 + g).toFixed(3)})`;
+    o.pic.style.filter = fx === 'Glow' && o.k.x > .02 ? `drop-shadow(0 0 ${(o.k.x * 14).toFixed(1)}px var(--accent)) brightness(${1 + o.k.x * .2})` : '';
+  }
+  if (carrying) best = null;
+  if (best) { leaveAt = t; point(best); } else if (hold && B.out.to) leaveAt = t; else if (t - leaveAt > .14) point(null);
+  peek.style.pointerEvents = B.out.to && B.out.x > .6 ? 'auto' : 'none';
+
+  // Preview blob
+  step(B.out, dt, B.out.to ? 210 : 330, B.out.to ? 19 : 32); step(B.px, dt, 120, 19); step(B.nx, dt, 340, 30);
+  const o = clamp(B.out.x, 0, 1.1), sx = (B.w.x - w) / 2;
+  let d = outline(B.w.x, h, Math.min(look.round, h / 2), B.x.x + sx, B.a.x);
+  const pw = 248, ph = 178, px = clamp(B.px.x, pw / 2 + 10, innerWidth - pw / 2 - 10), lx = px - left + sx;
+  let two = '';
+  if (o > .02) two = blob(clamp(B.nx.x, px - pw / 2 + 30, px + pw / 2 - 30) - left + sx, -B.a.x * .7, mix(20, pw, o ** 1.2), mix(6, ph, o), mix(34, 24, clamp(o)), 12 * span(o, .5, 1), mix(15, 9, clamp(o)), lx);
+  lineP.setAttribute('d', d + two.replace('Z', '')); lineP.parentNode.style.transform = `translate(${(-sx).toFixed(1)}px,0)`;
+  // Same shape as a clip for the glass, moved into its 200px margin.
+  skin.style.clipPath = `path("${moved(d + two, 200 - sx, 200)}")`;
+  peek.style.opacity = span(o, .62, .95);
+  peek.style.transform = `translate(${px - pw / 2}px,${base + B.y.x - B.a.x * .7 - 12 * span(o, .5, 1) - ph}px) scale(${mix(.6, 1, clamp(o))})`;
+}
+// Shifts a path made only of absolute M L H V C S Q Z commands.
+function moved(d, dx, dy) {
+  return d.replace(/([MLCSQHV])([^MLCSQHVZ]*)/g, (_, c, a) => { let i = 0; return c + a.trim().split(/[\s,]+/).map(n => (+n + (c === 'H' ? dx : c === 'V' ? dy : i++ % 2 ? dy : dx)).toFixed(1)).join(' '); });
+}
+if (moved('M0 1H5V6L2 3Z', 10, 20) !== 'M10.0 21.0H15.0V26.0L12.0 23.0Z') console.error('moved() is wrong');
+
+/* Start menu on the bar */
+const openPop = v => { pop.classList.toggle('open', v); go.ariaExpanded = v; if (v) { point(null); const w = pop.offsetWidth; pop.style.setProperty('--ox', clamp((mid(go) - innerWidth / 2 + w / 2) / w * 100, 0, 100) + '%'); if (mouse.in) $('input', pop).focus({ preventScroll: true }); } };
+go.onclick = () => openPop(!pop.classList.contains('open'));
+addEventListener('keydown', e => { if (e.key === 'Escape' && pop.classList.contains('open')) { openPop(false); go.focus(); } });
+addEventListener('pointerdown', e => { if (!pop.contains(e.target) && !go.contains(e.target)) openPop(false); });
+
+/* ---------- water drop: covers the screen, then opens on the new section ---------- */
+const drop = $('#drop'), dropP = $('path', drop);
+let wet = null;
+function ring(x, y, r, t, amp) {
+  let s = ''; for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, q = Math.max(0, r + amp * (Math.sin(a * 3 + t * 5) + .6 * Math.sin(a * 5 - t * 7))); s += (i ? 'L' : 'M') + (x + Math.cos(a) * q).toFixed(1) + ' ' + (y + Math.sin(a) * q).toFixed(1); } return s + 'Z';
+}
+const reach = (x, y) => Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + 90;
+// Opening a sample app: one wave of water runs out from its icon.
+function splash(x, y, color) { if (calm) return; wet = { x, y, t: 0 }; dropP.setAttribute('fill', color); drop.style.display = 'block'; }
+function dropFrame(dt) {
+  if (!wet) return; wet.t += dt;
+  const far = reach(wet.x, wet.y), a = clamp(wet.t / .85), b = clamp((wet.t - .13) / .85), grow = v => far * v ** 1.7;
+  dropP.setAttribute('d', ring(wet.x, wet.y, grow(a), wet.t, 22 * a + 3) + (b > 0 ? ring(wet.x, wet.y, grow(b), wet.t + .25, 26 * b) : ''));
+  drop.style.opacity = 1 - b ** 3;
+  if (b === 1) { wet = null; drop.style.display = 'none'; }
+}
+function travel(e) {
+  const a = e.target.closest('#bar a,#peek'); if (!a || e.ctrlKey || e.metaKey) return; e.preventDefault();
+  const id = a.hash.slice(1), el = $('#' + id), r = a.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; hold = false; point(null);
+  const jump = () => { scrollTo({ top: el.offsetTop + (id === 'previews' && !calm ? innerHeight * .5 : id === 'menus' ? 100 : 0), behavior: 'instant' }); history.replaceState(null, '', '#' + id); mark(); };
+  if (calm || !document.startViewTransition) return jump();
+  const far = reach(x, y), n = 26, frames = Array.from({ length: n + 1 }, (_, i) => { const k = i / n; return { clipPath: `path("${ring(x, y, far * (k * k * (3 - 2 * k)) ** 1.25, k * 1.3, 34 * Math.sin(k * Math.PI) + 2)}")` }; });
+  document.startViewTransition(jump).ready.then(() => {
+    const o = { duration: 900, easing: 'linear', fill: 'both' }, root = document.documentElement;
+    root.animate(frames, { ...o, pseudoElement: '::view-transition-new(root)' });
+    root.animate([{ transform: 'none', filter: 'none' }, { transform: 'scale(1.06)', filter: 'blur(10px) brightness(.7)' }], { ...o, easing: soft, transformOrigin: `${x}px ${y}px`, pseudoElement: '::view-transition-old(root)' });
+  }).catch(() => {}); // a second click cuts the first one short; the jump has still happened
+}
+addEventListener('click', travel);
+const mark = () => { const y = scrollY + innerHeight * .5; let now = spots[0][0]; for (const [id] of spots) if ($('#' + id).offsetTop <= y) now = id; tiles.forEach(o => { const on = o.e.hash === '#' + now; o.e.classList.toggle('on', on); on ? o.e.setAttribute('aria-current', 'true') : o.e.removeAttribute('aria-current'); }); };
+addEventListener('scroll', mark, { passive: true }); mark();
+
+/* ---------- widgets ---------- */
+const now = new Date(), W = {
+  system: ['System', `<div class="m"><span>CPU</span><i style="--v:18%"></i><span>18%</span><span>RAM</span><i style="--v:41%"></i><span>41%</span></div>`],
+  music: ['Music', `<div class="art"></div><div><b>Slow Tide</b>1:54 left</div>${line('<path d="M9 5v14M15 5v14"/>')}`],
+  claude: ['Claude usage', `<div class="m"><span>5 hr</span><i style="--v:59%"></i><span>59%</span><span>Week</span><i style="--v:47%"></i><span>47%</span></div>`],
+  clock: ['Clock', `<div><b class="time"></b>${now.toLocaleDateString('en-GB', { weekday: 'long' })}</div>`],
+  weather: ['Weather', `${line('<circle cx="12" cy="12" r="4.500"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.400 1.400M17.600 17.600 19 19M5 19l1.400-1.400M17.600 6.400 19 5"/>')}<span class="big">18°</span>`],
+  quick: ['Sound and Wi‑Fi', line(wifi) + line(speaker)],
+};
+const html = id => `<div class="w">${W[id][1]}</div>`;
+const pile = $('.pile'); pile.innerHTML = Object.keys(W).map(id => `<button type="button" class="chip" data-id="${id}" aria-label="${W[id][0]} widget" aria-pressed="false">${html(id)}</button>`).join('');
+let onBar = [], carrying = null;
+const tick = () => $$('.time').forEach(e => e.textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+// Redraws the widgets, then slides everything from where it was.
+function lay(gapAt = -1, newest) {
+  const kids = () => [...tiles.map(o => o.e), ...$$('.slot', slots)], was = new Map(kids().map(e => [e.dataset.id || e.hash || e.id, e.getBoundingClientRect().x]));
+  const make = () => { slots.innerHTML = ''; onBar.forEach((id, i) => { if (i === gapAt) slots.append(gap()); const b = document.createElement('div'); b.className = 'slot'; b.dataset.id = id; b.innerHTML = html(id); slots.append(b); }); if (gapAt >= onBar.length) slots.append(gap()); };
+  const gap = () => { const g = document.createElement('div'); g.className = 'gap'; return g; };
+  make(); while (onBar.length > (newest ? 1 : 0) && bar.offsetWidth > innerWidth - 20) { onBar.splice(onBar.findIndex(x => x !== newest), 1); if (gapAt > 0) gapAt--; make(); }
+  if (gapAt < 0 && newest && bar.offsetWidth > innerWidth - 20) { onBar = []; make(); }
+  tick();
+  if (!calm) kids().forEach(e => { const x = was.get(e.dataset.id || e.hash || e.id), dx = x == null ? null : x - e.getBoundingClientRect().x; if (dx === null) e.animate([{ transform: 'translateY(-26px) scale(.7)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.25,1.500,.4,1)' }); else if (Math.abs(dx) > 1) e.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.9,.2,1)' }); });
+  $$('.chip').forEach(c => c.ariaPressed = onBar.includes(c.dataset.id));
+}
+const place = x => { let i = 0; for (const s of $$('.slot', slots)) if (mid(s) < x) i++; return i; };
+addEventListener('pointerdown', e => {
+  const el = e.target.closest('.chip,.slot'); if (!el || e.button) return;
+  const id = el.dataset.id, from = el.classList.contains('slot'), sx = e.clientX, sy = e.clientY; let ghost = null, at = -1;
+  const move = m => {
+    if (!ghost) {
+      if (Math.hypot(m.clientX - sx, m.clientY - sy) < 7) return;
+      ghost = document.createElement('div'); ghost.className = 'ghost'; ghost.innerHTML = html(id); document.body.append(ghost); carrying = { ghost, x: spring(m.clientX), y: spring(m.clientY) };
+      onBar = onBar.filter(x => x !== id); lay();
+    }
+    carrying.x.to = m.clientX; carrying.y.to = m.clientY;
+    const r = bar.getBoundingClientRect(), want = m.clientY > r.top - 60 ? place(m.clientX) : -1;
+    if (want !== at) { at = want; lay(at); }
+  };
+  const end = u => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+    if (ghost) { ghost.remove(); carrying = null; if (at >= 0 && u.type === 'pointerup') { onBar.splice(at, 0, id); lay(-1, id); B.a.v = 420; B.x.x = u.clientX - bar.getBoundingClientRect().x; } else lay(); el.dataset.moved = 1; setTimeout(() => delete el.dataset.moved); }
+    else if (from && e.pointerType !== 'mouse') { onBar = onBar.filter(x => x !== id); lay(); }
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  if (e.pointerType === 'mouse') e.preventDefault();
+});
+pile.onclick = e => { const c = e.target.closest('.chip'); if (!c || c.dataset.moved) return; const id = c.dataset.id; if (onBar.includes(id)) { onBar = onBar.filter(x => x !== id); lay(); } else { onBar.push(id); lay(-1, id); } };
+onBar = innerWidth > 1000 ? ['music', 'weather', 'clock'] : innerWidth > 640 ? ['clock'] : []; lay(); setInterval(tick, 5000);
+addEventListener('resize', () => lay());
+
+/* ---------- style ---------- */
+const styles = { Glass: ['rgba(12,13,15,.7)', '#fff', 'rgba(255,255,255,.34)'], Midnight: ['rgba(18,22,38,.95)', '#fff', 'rgba(150,165,205,.5)'], Black: ['#000', '#fff', 'rgba(255,255,255,.35)'], White: ['rgba(255,255,255,.93)', '#0a0a0b', 'rgba(10,10,11,.25)'] };
+const radios = (box, name, list, on, pick) => { $(box).innerHTML = list.map(([v, dot]) => `<label><input type="radio" name="${name}" value="${v}" id="${name}-${v.replace('#', '')}" ${v === on ? 'checked' : ''}${dot ? ` aria-label="${dot}"` : ''}>${dot ? `<span class="dot" style="--c:${v}"></span>` : `<span>${v}</span>`}</label>`).join(''); $(box).onchange = e => pick(e.target.value); pick(on); };
+radios('#f-style', 'style', Object.keys(styles).map(s => [s]), 'Glass', v => { const [a, b, c] = styles[v], r = document.documentElement.style; r.setProperty('--bt', a); r.setProperty('--bi', b); r.setProperty('--bl', c); });
+radios('#f-accent', 'accent', [['#34C759', 'Green'], ['#0A84FF', 'Blue'], ['#BF5AF2', 'Purple'], ['#FF375F', 'Pink'], ['#FF9F0A', 'Orange'], ['#64D2FF', 'Cyan'], ['#FFFFFF', 'White']], '#FFFFFF', v => document.documentElement.style.setProperty('--accent', v === '#FFFFFF' ? 'currentColor' : v));
+radios('#f-hover', 'hover', [['Calm'], ['Bouncy'], ['Glow'], ['Off']], 'Calm', v => look.hover = v);
+$('#size').oninput = e => { bar.style.setProperty('--s', e.target.value + 'px'); lay(); };
+$('#round').oninput = e => look.round = +e.target.value;
+
+/* ---------- download ---------- */
+const msg = $('#msg'), say = s => { msg.textContent = s; msg.style.display = 'block'; };
+if (!/Windows/.test(navigator.userAgent)) say('Electron only runs on Windows. Open this page on your PC to use it.');
+
+/* ---------- one loop for everything ---------- */
+let last = 0, t0 = 0;
+function frame(ms) {
+  if (!t0) t0 = last = ms; const dt = Math.min(.032, (ms - last) / 1000), t = (ms - t0) / 1000; last = ms;
+  step(push[0], dt, 40, 11); step(push[1], dt, 40, 11); step(stir, dt, 12, 6);
+  const solid = scrollY > innerHeight * 1.2 && !((r => r.top < innerHeight + 230 && r.bottom > 0)($('#menus').getBoundingClientRect()));
+  if (!solid && (!calm || ms - t0 < 50 || scrollY !== lastY)) draw(t + 20);
+  stretch(t, dt); pour(t, dt); tip(dt); wobble(dt); barFrame(t, dt); dropFrame(dt);
+  if (carrying) { step(carrying.x, dt, 380, 30); step(carrying.y, dt, 380, 30); carrying.ghost.style.transform = `translate(${carrying.x.x}px,${carrying.y.x}px) translate(-50%,-60%) rotate(${clamp(carrying.x.v * .012, -14, 14)}deg)`; }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
