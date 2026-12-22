@@ -13,7 +13,7 @@ using System.Windows.Threading;
 public class Carry : Window
 {
     const double Pad = 34; // room around it to grow and tilt
-    readonly Dock D; readonly FrameworkElement owner; readonly string id; readonly Border chip; readonly double w, h; double dpi = 1, age; bool done; IntPtr hwnd;
+    Dock D; readonly FrameworkElement owner; readonly string id; readonly Border chip; readonly double w, h; double dpi = 1, age; bool done; IntPtr hwnd;
     readonly Spring x = new Spring(0), y = new Spring(0), size = new Spring(.7) { To = 1.06 }, tilt = new Spring(0);
     readonly ScaleTransform st = new ScaleTransform(.7, .7); readonly RotateTransform rt = new RotateTransform();
 
@@ -41,7 +41,7 @@ public class Carry : Window
         owner.MouseMove += Moved; owner.PreviewMouseLeftButtonUp += Up; owner.LostMouseCapture += Lost;
         Loop.Run(Step); Moved(null, null);
     }
-    void Moved(object o, MouseEventArgs e) { var p = Mouse; x.To = p.X; y.To = p.Y; D.CarryOver(id, w, p); Loop.Run(Step); } // the loop stops when the mouse has rested a while
+    void Moved(object o, MouseEventArgs e) { var p = Mouse; x.To = p.X; y.To = p.Y; var at = Dock.At(p.X, p.Y); if (at != D) { D.CarryAway(); D = at; } D.CarryOver(id, w, p); Loop.Run(Step); } // the loop stops when the mouse has rested a while
     void Up(object o, MouseButtonEventArgs e) { e.Handled = true; End(true); }
     void Lost(object o, MouseEventArgs e) { if (e.OriginalSource == owner) End(false); } // taken away by something else: leave the bar as it was
     void End(bool drop)
@@ -106,14 +106,15 @@ public partial class Dock
     }
 
     // ---------- widgets being carried to, along and off the bar ----------
-    public bool Editing; public event Action WidgetsEdited; public bool Light { get { return S.Style == "White"; } }
+    public bool Editing; public event Action WidgetsEdited; public void CarryAway() { if (carried == null) return; carried = null; slot = null; liquid.Aim(0, 1, 0); Glide(BuildWidgets); } // on to the bar of another screen
+    public bool Light { get { return S.Style == "White"; } }
     Border slot; string carried, pressed; Point pressAt;
     void CarrySetup() // while the Widgets page is open, the ones on the bar can be picked up too
     {
         widgets.Background = Brushes.Transparent;
         widgets.PreviewMouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e)
         {
-            pressed = Editing ? S.Widgets.FirstOrDefault(i => made.ContainsKey(i) && made[i].View.IsMouseOver) : null; pressAt = e.GetPosition(this);
+            pressed = Main.Editing ? S.Widgets.FirstOrDefault(i => made.ContainsKey(i) && made[i].View.IsMouseOver) : null; pressAt = e.GetPosition(this);
         };
         widgets.PreviewMouseMove += delegate(object o, MouseEventArgs e)
         {
@@ -156,9 +157,9 @@ public partial class Dock
     }
     public void SetWidgets(List<string> ids)
     {
-        S.Widgets = ids; Room(true); Glide(BuildWidgets); Save();
-        Dispatcher.BeginInvoke((Action)Paint, DispatcherPriority.Loaded);
-        if (WidgetsEdited != null) WidgetsEdited();
+        S.Widgets = ids; Save();
+        foreach (var d in All.ToList()) { d.Room(true); d.Glide(d.BuildWidgets); Dispatcher.BeginInvoke((Action)d.Paint, DispatcherPriority.Loaded); }
+        if (Main.WidgetsEdited != null) Main.WidgetsEdited();
     }
 
     // ---------- the preview leaves an icon and comes back to it ----------

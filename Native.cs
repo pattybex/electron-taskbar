@@ -258,6 +258,30 @@ public static class Native
         for (int i = ks.Length - 1; i >= 0; i--) keybd_event(ks[i], 0, 2, Ours);
     }
 
+    [ComImport, Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IDesktopWallpaper
+    {
+        void SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string m, [MarshalAs(UnmanagedType.LPWStr)] string w);
+        [return: MarshalAs(UnmanagedType.LPWStr)] string GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string m);
+        [return: MarshalAs(UnmanagedType.LPWStr)] string GetMonitorDevicePathAt(uint i);
+        uint GetMonitorDevicePathCount();
+        RECT GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string m);
+    }
+    public static string Wallpaper(System.Drawing.Rectangle on) // each screen can have its own
+    {
+        try
+        {
+            var d = (IDesktopWallpaper)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("C2CF3110-460E-4FC1-B9D0-8A1C0C9CC4BD")));
+            for (uint i = 0, n = d.GetMonitorDevicePathCount(); i < n; i++)
+            {
+                string m = d.GetMonitorDevicePathAt(i), f; RECT r;
+                try { r = d.GetMonitorRECT(m); } catch (COMException) { continue; } // not connected now
+                if (r.L == on.X && r.T == on.Y && File.Exists(f = d.GetWallpaper(m))) return f;
+            }
+        }
+        catch (Exception) { } // the picture of the main screen will do
+        return Wallpaper();
+    }
     public static string Wallpaper()
     {
         var s = new StringBuilder(520);

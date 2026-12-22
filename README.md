@@ -9,6 +9,7 @@ A free replacement for the Windows 11 taskbar that moves like liquid.
 - Slides away while you use an app. Rest the mouse on the very bottom of the screen for a second to bring it back; you choose how long.
 - Live previews that pour out of the icon you point at, also while the menu is open
 - Its own Start menu, search, calendar, weather, volume and app tray
+- A bar on every monitor, each hiding only for the apps on its own screen
 - Over 20 widgets you drag onto the bar: music, weather, timer, stopwatch, notes, world clock, internet speed, volume, Claude usage, your apps and more
 - Styles, accent colours and a choice of animations, all of which can be turned off
 
@@ -22,7 +23,7 @@ A free replacement for the Windows 11 taskbar that moves like liquid.
 
 Right-click the bar, open **Electron settings**, and choose **Uninstall** under **General**. You can also find it in Windows under **Settings > Apps > Installed apps**. It deletes the app, its settings and the Electron.exe you downloaded, and brings your normal Windows taskbar back.
 
-It needs 64-bit Windows 11 and shows on your main screen only.
+It needs 64-bit Windows 11 and shows on every monitor.
 
 ## What it does on your PC
 

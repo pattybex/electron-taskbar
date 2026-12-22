@@ -147,8 +147,9 @@ public partial class Dock
     public class Widget { public FrameworkElement View; public Action Update, Second; } // Second: for the ones that count, every second
     readonly List<Widget> live = new List<Widget>(); readonly Dictionary<string, Widget> made = new Dictionary<string, Widget>(); // made: also the ones taken off, to be put back as they were
     readonly Dictionary<string, Button> anchors = new Dictionary<string, Button>(); // which button a panel opens above
-    public Weather Forecast; public string WeatherNote = ""; public event Action WeatherChanged;
-    public Track Now; bool polling; DateTime trust; // trust: leave the icon alone just after a click, the player needs a moment
+    Weather forecast; string weatherNote = ""; Action weatherChanged;
+    public Weather Forecast { get { return Main.forecast; } } public string WeatherNote { get { return Main.weatherNote; } } public event Action WeatherChanged { add { Main.weatherChanged += value; } remove { Main.weatherChanged -= value; } }
+    Track now; public Track Now { get { return Main.now; } } bool polling; DateTime trust; // trust: leave the icon alone just after a click, the player needs a moment
 
     public static string WidgetName(string id)
     {
@@ -170,13 +171,13 @@ public partial class Dock
             Widget w; if (!made.TryGetValue(id, out w)) w = made[id] = Make(id, false);
             live.Add(w); widgets.Children.Add(w.View);
         }
-        if (S.City != weatherCity) LoadWeather();
+        if (S.City != Main.weatherCity) LoadWeather();
         UpdateWidgets(); PollMedia();
     }
     public void WidgetsChanged()
     {
-        Save(); made.Clear(); BuildWidgets(); // made new: a setting changed, or the app list has loaded
-        Dispatcher.BeginInvoke((Action)Paint, System.Windows.Threading.DispatcherPriority.Loaded);
+        Save();
+        foreach (var d in All.ToList()) { d.made.Clear(); d.BuildWidgets(); Dispatcher.BeginInvoke((Action)d.Paint, System.Windows.Threading.DispatcherPriority.Loaded); } // made new: a setting changed, or the app list has loaded
     }
     Button Open(object content, string id, string name, string panelName, bool preview)
     {
@@ -378,13 +379,14 @@ public partial class Dock
     public void PlayPause()
     {
         if (Now != null) { Now.Position = Now.Here; Now.At = DateTime.UtcNow; Now.Playing = !Now.Playing; } // answer at once, the player follows
-        trust = DateTime.Now.AddSeconds(1.5); Native.Keys(0xB3); foreach (var l in live) l.Update();
+        Main.trust = DateTime.Now.AddSeconds(1.5); Native.Keys(0xB3); foreach (var d in All) foreach (var l in d.live) l.Update();
     }
     public async void PollMedia(bool asked = false) // only while something shows it
     {
+        if (main != null) { main.PollMedia(asked); return; }
         if (polling || !asked && !S.Widgets.Contains("media") && !S.Widgets.Contains("playing")) return;
         polling = true;
-        try { var t = await Task.Run((Func<Track>)WinRt.Playing); if (DateTime.Now > trust) { Now = t; foreach (var w in live) w.Update(); } }
+        try { var t = await Task.Run((Func<Track>)WinRt.Playing); if (DateTime.Now > trust) { now = t; foreach (var d in All) foreach (var w in d.live) w.Update(); } }
         catch (Exception e) { if (!mediaFailed) App.Log(e); mediaFailed = true; } // once, not every second
         polling = false;
     }
@@ -395,6 +397,7 @@ public partial class Dock
     static IDictionary Json(string s) { return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(s); }
     public async void LoadWeather()
     {
+        if (main != null) { main.LoadWeather(); return; }
         string city = weatherCity = S.City, note = ""; Weather got = null;
         if (!string.IsNullOrWhiteSpace(city))
             try
@@ -417,11 +420,13 @@ public partial class Dock
             catch (Exception) { note = "Weather offline"; }
         if (city != S.City) return; // changed while loading
         if (got == null && note == "Weather offline" && Forecast != null && Forecast.At > DateTime.Now.AddHours(-3) && shownCity == city) return; // a short dropout keeps the last forecast
-        Forecast = got; WeatherNote = note; shownCity = city;
-        double before = bar.ActualWidth;
-        foreach (var w in live) w.Update();
-        if (WeatherChanged != null) WeatherChanged();
-        await Dispatcher.BeginInvoke((Action)delegate { if (bar.ActualWidth != before) Paint(); }, System.Windows.Threading.DispatcherPriority.Loaded);
+        forecast = got; weatherNote = note; shownCity = city;
+        foreach (var x in All.ToList())
+        {
+            var d = x; double before = d.bar.ActualWidth; foreach (var w in d.live) w.Update();
+            var later = Dispatcher.BeginInvoke((Action)delegate { if (d.bar.ActualWidth != before) d.Paint(); }, System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+        if (weatherChanged != null) weatherChanged();
     }
     string shownCity;
 }

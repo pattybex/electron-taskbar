@@ -32,7 +32,8 @@ public static class Loop
         foreach (var s in all.ToArray())
         {
             bool more = false;
-            try { more = s(Math.Min(.05, dt)); } catch (Exception ex) { App.Log(ex); }
+            try { more = s(Math.Min(.034, dt)); } // a late frame slows things for a moment instead of making them jump
+            catch (Exception ex) { App.Log(ex); }
             if (!more) all.Remove(s);
         }
         if (all.Count == 0) { CompositionTarget.Rendering -= Frame; timeEndPeriod(1); }
@@ -84,16 +85,18 @@ public class Surface : FrameworkElement
 public class Ripple
 {
     public readonly double[] H, V, To;
-    readonly double stiff, pull, damp; readonly bool ring;
-    public Ripple(int n, double stiffness, double tension, double damping, bool closed = false) { ring = closed; H = new double[n]; V = new double[n]; To = new double[n]; stiff = stiffness; pull = tension; damp = damping; }
+    readonly double[] aim; readonly double stiff, pull, damp; readonly bool ring; // aim glides to To, as in Spring
+    public Ripple(int n, double stiffness, double tension, double damping, bool closed = false) { ring = closed; H = new double[n]; V = new double[n]; To = new double[n]; aim = new double[n]; stiff = stiffness; pull = tension; damp = damping; }
     public bool Step(double dt)
     {
         int n = H.Length; bool busy = false;
+        for (int i = 0; i < n; i++) aim[i] += (To[i] - aim[i]) * Math.Min(1, 45 * dt);
         for (int i = 0; i < n; i++)
-            V[i] += ((To[i] - H[i]) * stiff + (H[i > 0 ? i - 1 : ring ? n - 1 : 0] + H[i < n - 1 ? i + 1 : ring ? 0 : i] - 2 * H[i]) * pull - V[i] * damp) * dt;
+            V[i] += ((aim[i] - H[i]) * stiff + (H[i > 0 ? i - 1 : ring ? n - 1 : 0] + H[i < n - 1 ? i + 1 : ring ? 0 : i] - 2 * H[i]) * pull - V[i] * damp) * dt;
         for (int i = 0; i < n; i++) { H[i] += V[i] * dt; busy |= Math.Abs(V[i]) > .5 || Math.Abs(H[i]) > .05 && To[i] < .05; }
         return busy;
     }
+    public void Keep(Ripple o) { int m = o.H.Length; for (int i = 0; i < H.Length; i++) { int j = i * m / H.Length; H[i] = o.H[j]; V[i] = o.V[j]; To[i] = o.To[j]; aim[i] = o.aim[j]; } } // goes on moving with another number of points
     public double At(double u) // u is 0..1 along the line
     {
         double p = Math.Max(0, Math.Min(1, u)) * (H.Length - 1); int i = Math.Min(H.Length - 2, (int)p);
@@ -152,7 +155,7 @@ public class LiquidBar : Surface
         if (a < 20) { w = null; return; }
         int n = (int)(all / 7); var old = w;
         w = new Ripple(n, 260, 420, Loose ? 12 : 25, true); at = new Point[n]; side = new Vector[n]; reach = new double[n];
-        if (old != null) for (int i = 0; i < n; i++) { int j = i * old.H.Length / n; w.H[i] = old.H[j]; w.V[i] = old.V[j]; w.To[i] = old.To[j]; } // keeps moving
+        if (old != null) w.Keep(old);
         for (int i = 0; i < n; i++)
         {
             double s = all * i / n; int part = 0; // clockwise from the top left: edge, corner, edge, corner...
@@ -171,15 +174,13 @@ public class LiquidBar : Surface
     double Near(int i, double x, double width) { double dx = at[i].X - x, dy = (Down ? ActualHeight - at[i].Y : at[i].Y) * .6; return reach[i] * Math.Exp(-(dx * dx + dy * dy) / (2 * width * width)); }
     public void Aim(double x, double width, double height) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.To[i] = height == 0 ? 0 : height * Near(i, x, width); Loop.Run(Step); }
     public void Splash(double x, double speed) { if (w == null) return; for (int i = 0; i < at.Length; i++) w.V[i] += speed * Near(i, x, 16); Loop.Run(Step); }
-    double unseen; // seconds since the outline was last drawn
     bool Step(double dt)
     {
         if (w == null) return false;
         bool busy = false, stretch = wide.X != wide.To;
         for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = w.Step(dt / n) | (stretch && wide.Step(dt / n, 300, 33));
         if (stretch) { Lay(); return true; }
-        if (busy && (unseen += dt) < .007) return true; // soft water at 120 a second looks the same as at 240, for half the work
-        unseen = 0; Draw();
+        Draw();
         return busy;
     }
     public void Draw()

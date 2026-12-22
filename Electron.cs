@@ -28,7 +28,7 @@ using Microsoft.Win32;
 using Path = System.IO.Path;
 [assembly: AssemblyTitle("Electron")]
 [assembly: AssemblyProduct("Electron taskbar")]
-[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.5.2.0")]
 
 public class GroupApp { public string Id { get; set; } public string Name { get; set; } }
 public class AppGroup
@@ -46,9 +46,10 @@ public class Settings : INotifyPropertyChanged
     public string Position { get; set; }
     public double Opacity { get; set; }
     public double Blur { get; set; }
-    public double IconSize { get; set; }
+    double iconSize, gap; // whole ones: in between, Windows rounds the tiles down and draws the bar across two pixels
+    public double IconSize { get { return iconSize; } set { iconSize = Math.Round(value); } }
     public double Radius { get; set; }
-    public double Gap { get; set; }
+    public double Gap { get { return gap; } set { gap = Math.Round(value); } }
     public bool Tiles { get; set; }
     public string HoverFx { get; set; } // Calm, Bouncy, Glow, Off
     public string LaunchStyle { get; set; } // Water drop, Grow, Zoom, Ripple, Off
@@ -220,9 +221,9 @@ public partial class Dock : Window
     readonly Border tint = new Border();
     readonly StackPanel apps = new StackPanel { Orientation = Orientation.Horizontal };
     readonly StackPanel widgets = new StackPanel { Orientation = Orientation.Horizontal };
-    readonly Dictionary<string, ImageSource> icons = new Dictionary<string, ImageSource>();
+    static readonly Dictionary<string, ImageSource> icons = new Dictionary<string, ImageSource>();
     List<AppItem> items = new List<AppItem>();
-    string signature = "";
+    string signature; // null: build the row again, also when no window is open
     IntPtr hwnd, lastActive; public IntPtr LastActive { get { return lastActive; } }
     uint taskbarCreated, appbarMsg;
     bool registered, placing, peeking;
@@ -232,9 +233,9 @@ public partial class Dock : Window
     readonly DispatcherTimer save = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
     long pIdle, pTotal; int tick; readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
 
-    public Dock(Settings s)
+    public Dock(Settings s, Dock first = null, string on = null)
     {
-        S = s; preview = new Preview(this, s);
+        S = s; main = first; screen = on; All.Add(this); preview = new Preview(this, s);
         Title = "Electron"; WindowStyle = WindowStyle.None; Background = Brushes.Transparent; // see-through by way of Native.SeeThrough
         ShowInTaskbar = false; Topmost = true; ResizeMode = ResizeMode.NoResize; ShowActivated = false; UseLayoutRounding = true;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize = 12;
@@ -259,15 +260,16 @@ public partial class Dock : Window
         bar.MouseLeftButtonDown += delegate { Dismiss(); }; // beside the buttons
         bar.MouseRightButtonUp += delegate { OpenMenu(bar, SettingsEntries()); };
         bar.SizeChanged += delegate { if (hwnd != IntPtr.Zero && stripBottom > 0) Room(bar.IsMouseOver || slide.X != slide.To || moves.Count > 0); };
-        CarrySetup(); UpdateSetup();
+        CarrySetup(); if (main == null) UpdateSetup();
         SourceInitialized += OnReady;
-        settled.Tick += delegate { settled.Stop(); if (S.ReplaceTaskbar && !peeking) Taskbar.Hide(); signature = ""; Apps.Refresh(); };
+        settled.Tick += delegate { settled.Stop(); if (main == null && S.ReplaceTaskbar && !peeking) Taskbar.Hide(); signature = null; Apps.Refresh(); };
         warm.Tick += delegate { WarmMenu(); };
         retry.Tick += delegate { Save(); }; noted.Tick += delegate { noted.Stop(); Note("Changes save by themselves"); };
-        save.Tick += delegate { save.Stop(); Apply(); Save(); };
-        SystemEvents.DisplaySettingsChanged += delegate { Dispatcher.BeginInvoke((Action)Apply); };
+        save.Tick += delegate { save.Stop(); Everywhere(); Save(); };
+        if (main != null) return;
+        SystemEvents.DisplaySettingsChanged += delegate { Dispatcher.BeginInvoke((Action)Everywhere); };
         SystemEvents.UserPreferenceChanged += delegate(object o, UserPreferenceChangedEventArgs e)
-        { if (e.Category == UserPreferenceCategory.Desktop) Dispatcher.BeginInvoke((Action)Paint); };
+        { if (e.Category == UserPreferenceCategory.Desktop) Dispatcher.BeginInvoke((Action)delegate { foreach (var d in All) d.Paint(); }); };
     }
 
     void OnReady(object o, EventArgs e)
@@ -280,12 +282,13 @@ public partial class Dock : Window
         src.CompositionTarget.BackgroundColor = Colors.Transparent;
         Apply();
         heard = delegate(IntPtr k, uint ev, IntPtr h, int obj, int child, uint th, uint tm) { Look(); if (away != 0) return; if (!Native.Mine(Native.GetForegroundWindow())) Front(); Tick(); };
-        Native.SetWinEventHook(3, 3, IntPtr.Zero, heard, 0, 0, 2); // another app came to the front
-        Native.SetWinEventHook(0x16, 0x17, IntPtr.Zero, heard, 0, 0, 2); // minimised or back again
+        hook1 = Native.SetWinEventHook(3, 3, IntPtr.Zero, heard, 0, 0, 2); // another app came to the front
+        hook2 = Native.SetWinEventHook(0x16, 0x17, IntPtr.Zero, heard, 0, 0, 2); // minimised or back again
         beat.Tick += delegate { Tick(); };
         beat.Start();
         Tick();
-        Save();
+        if (main != null) return;
+        Save(); Dispatcher.BeginInvoke((Action)Spread, DispatcherPriority.Background); // the main screen first
     }
 
     IntPtr Hook(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
@@ -308,6 +311,7 @@ public partial class Dock : Window
 
     public void Save()
     {
+        if (main != null) { main.Save(); return; }
         retry.Stop();
         try { S.Save(); Note("Saved"); }
         catch (Exception ex) { App.Log(ex); Note("Could not save, trying again"); retry.Start(); } // a virus scanner or backup has the file open
@@ -351,20 +355,20 @@ public partial class Dock : Window
         WinKey.Enabled = S.WinKey;
 
         peeking = false; peekUntil = DateTime.MinValue; greet = DateTime.Now.AddSeconds(S.Fresh ? 9 : 3);
-        if (S.ReplaceTaskbar) Taskbar.Hide(); else Taskbar.Restore();
+        if (main == null) { if (S.ReplaceTaskbar) Taskbar.Hide(); else Taskbar.Restore(); }
         made.Clear(); BuildWidgets();
         foreach (var a in items) a.Tile = null; // sizes may have changed: make every tile again
-        startTile = null; signature = ""; Outdated();
+        startTile = null; signature = null; Outdated();
         Place();
         Tick();
     }
 
     void Place()
     {
+        if (gone) return;
         placing = true;
-        // shortcut: primary monitor only, add one Dock per screen when someone needs more
-        var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-        double dpi = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11;
+        double dpi = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11; // shortcut: Windows enlarges the bar itself on a screen with another scale, a little soft; per-monitor awareness when that bothers someone
+        Measure(dpi);
         int thick = (int)Math.Ceiling((bar.Height + S.Gap * 2) * dpi);
         var d = new Native.APPBARDATA { hWnd = hwnd, msg = appbarMsg, edge = S.Position == "Top" ? 1u : 3u };
         d.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(d);
@@ -409,9 +413,9 @@ public partial class Dock : Window
     }
     bool Slip(double dt)
     {
+        if (gone) return false;
         if (ready > 0) { ready--; return true; }
         bool busy = false;
-        dt = Math.Min(dt, .025); // a late frame slows it for a moment instead of making it jump
         if (!SystemParameters.ClientAreaAnimation) { slide.X = slide.To; slide.V = 0; }
         else for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = slide.Step(dt / n, down ? 420 : 260, down ? 40 : Pop.Loose ? 17 : 32);
         if (down && slide.X > .98) { busy = false; slide.X = 1; slide.V = 0; }
@@ -431,18 +435,24 @@ public partial class Dock : Window
     readonly DispatcherTimer linger = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) }; // only runs while the bar is up over an app
     void Look() // where should the bar be now?
     {
+        if (gone) return;
         IntPtr fg = Native.GetForegroundWindow(); int want = Wish(fg, Native.Class(fg));
         if (want == 1 && away == 0 && (linger.IsEnabled || Busy())) { linger.Start(); return; }
         idle = 0; linger.Stop(); if (want != away) Go(want);
     }
     int Wish(IntPtr fg, string cls)
     {
-        Native.RECT r; var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds; bool system = Array.IndexOf(shell, cls) >= 0;
+        bool system = Array.IndexOf(shell, cls) >= 0, desk = cls == "Progman" || cls == "WorkerW";
+        if (All.Count > 1 && fg != hwnd && (desk || !Here(fg))) // in use is another screen, or the desktop: what lies in front on this one counts
+        {
+            var top = Native.Windows().FirstOrDefault(w => !Native.IsIconic(w.H) && Here(w.H));
+            return top != null && Covers(top.H) && !Native.IsZoomed(top.H) ? 2 : top == null || desk || !S.AutoHide ? 0 : 1;
+        }
         // A maximised window covers the whole screen too, now that no space is kept free; games are not maximised but simply that large.
-        if (!system && Native.GetWindowRect(fg, out r) && r.L <= scr.Left && r.T <= scr.Top && r.R >= scr.Right && r.B >= scr.Bottom && !Native.IsZoomed(fg)) return 2;
-        if (!S.AutoHide || cls == "Progman" || cls == "WorkerW" || fg != hwnd && Native.Mine(fg)) return 0;
+        if (!system && Covers(fg) && !Native.IsZoomed(fg)) return 2;
+        if (!S.AutoHide || desk || fg != hwnd && Native.Mine(fg)) return 0;
         if (!system && fg != hwnd && fg != IntPtr.Zero && !Native.IsIconic(fg)) return 1;
-        return Native.Windows().Any(w => !Native.IsIconic(w.H)) ? 1 : 0; // Alt+Tab and the like: stay as we are
+        return Native.Windows().Any(w => !Native.IsIconic(w.H) && Here(w.H)) ? 1 : 0; // Alt+Tab and the like: stay as we are
     }
     bool Busy() // something on it is still in use
     {
@@ -477,7 +487,7 @@ public partial class Dock : Window
         if (!Tucked) return;
         Go(0); linger.Start(); // goes away again once the mouse has left
     }
-    public void Uninstall() { if (!Setup.Confirm()) return; try { Setup.Leave(); } catch (Exception e) { App.Log(e); MessageBox.Show("Could not uninstall.\n" + e.Message, "Electron"); return; } Quit(); }
+    public void Uninstall() { if (main != null) { main.Uninstall(); return; } if (!Setup.Confirm()) return; try { Setup.Leave(); } catch (Exception e) { App.Log(e); MessageBox.Show("Could not uninstall.\n" + e.Message, "Electron"); return; } Quit(); }
     public void Hello() // the first time after installing
     {
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
@@ -491,8 +501,10 @@ public partial class Dock : Window
     }
     void Quit()
     {
+        if (main != null) { main.Quit(); return; }
         var late = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) }; late.Tick += delegate { Application.Current.Shutdown(); }; late.Start(); // Windows may not be drawing us, and then the way down never ends
-        beat.Stop(); if (IsVisible) Slide(true, Application.Current.Shutdown); else Application.Current.Shutdown();
+        foreach (var d in All) { d.beat.Stop(); if (d != this && d.IsVisible) d.Slide(true, null); }
+        if (IsVisible) Slide(true, Application.Current.Shutdown); else Application.Current.Shutdown();
     }
 
     int stripTop, stripBottom;
@@ -501,6 +513,7 @@ public partial class Dock : Window
     // The space above the bar only exists while icons may jump into it.
     void Room(bool on)
     {
+        if (gone) return;
         double dpi = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11;
         bool top = S.Position == "Top"; int full = (int)Math.Ceiling(Width * dpi), all = (int)Math.Ceiling(Height * dpi), a = on ? top ? stripTop : 0 : stripTop, b = on && top ? all : stripBottom;
         double half = Math.Min(Width, Math.Max(bar.ActualWidth, liquid.Wide)) / 2 + (on ? 44 : 3); // on: icons and water swell sideways too
@@ -515,7 +528,8 @@ public partial class Dock : Window
     // instead of paying for live blur.
     void Paint()
     {
-        string path = Native.Wallpaper();
+        if (gone) return;
+        string path = All.Count > 1 ? Native.Wallpaper(scr) : Native.Wallpaper();
         if (S.Style == "Black" || bar.ActualWidth < 1) { liquid.Fill = null; liquid.Draw(); return; }
         try
         {
@@ -533,14 +547,12 @@ public partial class Dock : Window
             var img = new BitmapImage();
             img.BeginInit(); img.CacheOption = BitmapCacheOption.OnLoad; img.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
             img.DecodePixelWidth = 1280; img.UriSource = new Uri(path); img.EndInit();
-            var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-            double dpi = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11;
-            double sw = scr.Width / dpi, sh = scr.Height / dpi;
+            double sw = Area.Width, sh = Area.Height;
             double k = Math.Max(sw / img.Width, sh / img.Height), w = img.Width * k, h = img.Height * k;
             var at = bar.TranslatePoint(new Point(0, 0), fit) + VisualTreeHelper.GetOffset(fit); // where it rests, also while it is still coming up
             var v = new DrawingVisual();
             using (var dc = v.RenderOpen())
-                dc.DrawImage(img, new Rect((sw - w) / 2 - at.X, (sh - h) / 2 - at.Y - Top, w, h));
+                dc.DrawImage(img, new Rect((sw - w) / 2 - at.X, (sh - h) / 2 - at.Y - (Top - Area.Y), w, h));
             rt.Render(v);
             var px = new byte[bw * bh * 4];
             rt.CopyPixels(px, bw * 4, 0);
@@ -579,7 +591,7 @@ public partial class Dock : Window
     Button Tile(object content, string name, Action click)
     {
         double h = S.IconSize + 14;
-        var b = new Button { Content = content, Height = h, MinWidth = h, ToolTip = name, Style = (Style)Application.Current.Resources["Tile"] };
+        var b = new Open { Content = content, Height = h, MinWidth = h, ToolTip = name, Style = (Style)Application.Current.Resources["Tile"] };
         AutomationProperties.SetName(b, name);
         if (S.Position == "Top") ToolTipService.SetPlacement(b, PlacementMode.Bottom);
         if (click != null) b.Click += delegate { click(); };
@@ -637,7 +649,7 @@ public partial class Dock : Window
         {
             var a = x;
             if (a.Tile != null) { want.Add(a.Tile); pops.Add(new KeyValuePair<Button, Pop>(a.Tile, a.Pop)); continue; }
-            var g = new Grid { Width = S.IconSize + 12, Height = S.IconSize + 12 };
+            var g = new OpenGrid { Width = S.IconSize + 12, Height = S.IconSize + 12 };
             var im = new Image { Source = IconFor(a), Width = S.IconSize, Height = S.IconSize, Margin = new Thickness(0, 0, 0, 2) };
             RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.Linear);
             g.Children.Add(im);
@@ -696,10 +708,8 @@ public partial class Dock : Window
         if (S.Liquid) liquid.Splash(a.Icon.TranslatePoint(new Point(a.Icon.ActualWidth / 2, 0), bar).X, 520);
         if (S.Magnify) // keeps hopping until the window is there; the dock then rebuilds this tile
         {
-            int hops = 0, had = a.Windows.Count;
-            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(620) };
-            t.Tick += delegate { if (++hops > (S.HoverFx == "Bouncy" ? 9 : 2) || a.Windows.Count != had || !items.Contains(a)) t.Stop(); else a.Pop.Kick(520); };
-            a.Pop.Kick(700); t.Start();
+            int had = a.Windows.Count; var until = DateTime.Now.AddSeconds(S.HoverFx == "Bouncy" ? 8 : 4);
+            a.Pop.Hop(() => DateTime.Now < until && a.Windows.Count == had && items.Contains(a));
         }
         Apps.Launch(LaunchTarget(a), NameOf(a));
     }
@@ -729,7 +739,7 @@ public partial class Dock : Window
             delegate { foreach (var w in a.Windows) Native.PostMessage(w.H, 0x10, IntPtr.Zero, IntPtr.Zero); }));
         return l;
     }
-    public void Repin() { Save(); signature = ""; Tick(); }
+    public void Repin() { Save(); foreach (var d in All.ToList()) { d.signature = null; d.Tick(); } }
 
     List<MenuItem> SettingsEntries()
     {
@@ -762,34 +772,35 @@ public partial class Dock : Window
     // Windows' own tray, for anything our App tray does not show: bring the real taskbar back for a moment.
     public void Peek()
     {
+        if (main != null) { main.Peek(); return; }
         if (!S.ReplaceTaskbar) return;
         peekUntil = DateTime.Now.AddSeconds(8);
-        peeking = true; Place();
+        foreach (var d in All) { d.peeking = true; d.Place(); }
         Taskbar.Peek(); // the dock moves above it by itself, through the appbar notification
     }
 
     // ---------- every half second ----------
-    static readonly string[] shell = { "Progman", "WorkerW", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "Shell_TrayWnd", "TopLevelWindowForOverflowXamlIsland", "ForegroundStaging", "MultitaskingViewFrame" };
+    static readonly string[] shell = { "Progman", "WorkerW", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "TopLevelWindowForOverflowXamlIsland", "ForegroundStaging", "MultitaskingViewFrame" };
     public static volatile bool Alive; int lost;
     void Tick()
     {
+        if (gone) return;
         Alive = true; Ring();
         IntPtr fg = Native.GetForegroundWindow();
         string cls = Native.Class(fg);
         if (panel == null || fg == IntPtr.Zero || Native.Mine(fg) || panel.Hold) lost = 0;
         else if (++lost > 2) { lost = 0; panel.Close(); } // it never got the focus, so it would not notice clicks elsewhere either
         if (menu != null && menu.IsOpen && fg != hwnd && Native.GetForegroundWindow() != IntPtr.Zero && !menu.IsMouseOver) menu.IsOpen = false;
-        if (fg != hwnd && fg != IntPtr.Zero && cls != "Shell_TrayWnd" && panel == null) lastActive = fg;
+        if (fg != IntPtr.Zero && cls != "Shell_TrayWnd" && !All.Any(d => d.hwnd == fg || d.panel != null)) lastActive = fg;
 
         int was = away; Look();
         if (away == 2) { if (was == 2 && IsVisible) Vanish(); return; } // no frames were drawn behind the game, so the way down never ended
-        var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
 
-        if (S.ReplaceTaskbar)
+        if (main == null && S.ReplaceTaskbar)
         {
             Native.POINT p; Native.GetCursorPos(out p);
-            if (peekUntil > DateTime.Now) { if (p.Y > scr.Bottom - 350 && p.X > scr.Width / 2) peekUntil = DateTime.Now.AddSeconds(3); }
-            else if (peeking) { peeking = false; Taskbar.Hide(); Place(); }
+            if (peekUntil > DateTime.Now) { if (p.Y > scr.Bottom - 350 && p.X > scr.Left + scr.Width / 2) peekUntil = DateTime.Now.AddSeconds(3); }
+            else if (peeking) { Taskbar.Hide(); foreach (var d in All) { d.peeking = false; d.Place(); } }
         }
 
         if (Sliding) return; // nothing else to do while it moves
@@ -819,10 +830,10 @@ public partial class Dock : Window
             a.Dot.Width = active ? 14 : 4;
             ToolTipService.SetIsEnabled(a.Tile, a.Windows.Count == 0); // open apps show a preview instead
         }
-        preview.Check(); OfferUpdate();
+        preview.Check(); if (main == null) OfferUpdate();
         if (away == 0 && tick % 4 == 0) UpdateWidgets(); // nobody sees them while the bar is away
-        if (away == 0 && tick % 2 == 0) { PollMedia(); foreach (var w in live) if (w.Second != null) w.Second(); }
-        if (++tick % (WeatherNote == "Weather offline" ? 20 : 600) == 0 && (Forecast == null || Forecast.At < DateTime.Now.AddMinutes(-30))) LoadWeather();
+        if (away == 0 && tick % 2 == 0) { if (Leads) PollMedia(); foreach (var w in live) if (w.Second != null) w.Second(); }
+        if (++tick % (WeatherNote == "Weather offline" ? 20 : 600) == 0 && Leads && (Forecast == null || Forecast.At < DateTime.Now.AddMinutes(-30))) LoadWeather();
     }
     static int Rank(List<AppItem> old, AppItem a)
     {
@@ -852,7 +863,7 @@ public partial class Dock : Window
     // The menu is built ahead of time and kept, so the Windows key only has to show it.
     StartMenu kept; readonly DispatcherTimer warm = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(1.5) };
     StartMenu Kept() { return kept ?? (kept = new StartMenu(this, S, false) { Keep = true }); }
-    public void WarmMenu() { warm.Stop(); if (kept == null && settingsWin == null && away != 2) Kept().Prepare(); }
+    public void WarmMenu() { warm.Stop(); if (!gone && kept == null && Main.settingsWin == null && away != 2) Kept().Prepare(); }
     void Outdated() // the look has changed: build another one once things are quiet
     {
         if (kept != null) { var k = kept; kept = null; k.Keep = false; k.Close(); }
@@ -935,6 +946,7 @@ public partial class Dock : Window
     }
     public void OpenSettings()
     {
+        if (main != null) { main.OpenSettings(); return; }
         if (settingsWin != null) { settingsWin.Activate(); return; }
         var w = settingsWin = (Window)XamlReader.Parse(App.Res("Settings.xaml"));
         w.SourceInitialized += delegate
@@ -943,8 +955,8 @@ public partial class Dock : Window
             if (Native.DwmSetWindowAttribute(h, 38, ref mica, 4) != 0) return; // Windows 11 only: a hint of the wallpaper in the background
             HwndSource.FromHwnd(h).CompositionTarget.BackgroundColor = Colors.Transparent; w.Background = B("#99141417"); Native.WholeFrame(h);
         };
-        w.Closed += delegate { settingsWin = null; if (kept == null) warm.Start(); };
-        w.MaxHeight = SystemParameters.PrimaryScreenHeight - BarHeight * 2; // centred, so clear of the bar
+        w.Closed += delegate { settingsWin = null; foreach (var d in All) if (d.kept == null) d.warm.Start(); };
+        w.MaxHeight = All.Min(d => d.Area.Height) - BarHeight * 2; // centred, so clear of the bar
 
         // Filled before the settings are connected, so that each list finds its choice.
         var accents = (ListBox)w.FindName("AccentList");
@@ -1040,6 +1052,9 @@ public partial class Dock : Window
     }
 }
 
+// Rounded to whole pixels these can end up a hair smaller than they asked for, and WPF then cuts off what rises out of them.
+class Open : Button { protected override Geometry GetLayoutClip(Size s) { return null; } }
+class OpenGrid : Grid { protected override Geometry GetLayoutClip(Size s) { return null; } }
 class Path2 // four rounded squares, the start mark
 {
     public Brush Fill; public double Width, Height;
@@ -1116,7 +1131,7 @@ public static class App
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             System.Runtime.ProfileOptimization.SetProfileRoot(Settings.Dir); System.Runtime.ProfileOptimization.StartProfile("start.jit"); // remembers what the last start needed and prepares it on another core
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(Timeline), new FrameworkPropertyMetadata((int?)80));
+            Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(Timeline), new FrameworkPropertyMetadata((int?)240));
             app.Resources = (ResourceDictionary)XamlReader.Parse(Res("Styles.xaml"));
             Wheel.Smooth();
             // The dock starts async work before Run() would set this up; without it, results land on the wrong thread.
@@ -1135,7 +1150,7 @@ public static class App
             bool hello = args.Length == 3 && args[2] == "new"; settings.Fresh |= hello;
             Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--watch " + Process.GetCurrentProcess().Id) { UseShellExecute = false });
             var dock = new Dock(settings);
-            app.Exit += delegate { dock.Flush(); dock.Leave(); using (Turn()) Taskbar.Restore(); };
+            app.Exit += delegate { dock.Flush(); foreach (var d in Dock.All) d.Leave(); using (Turn()) Taskbar.Restore(); };
             var wait = ThreadPool.RegisterWaitForSingleObject(open, delegate { app.Dispatcher.BeginInvoke((Action)dock.OpenSettings); }, null, -1, false);
             var wait2 = ThreadPool.RegisterWaitForSingleObject(remove, delegate { app.Dispatcher.BeginInvoke((Action)dock.Uninstall); }, null, -1, false);
             dock.Show(); if (hello) dock.Hello();
@@ -1145,7 +1160,7 @@ public static class App
             Task.Run((Action)Setup.Register);
             Task.Run(delegate { if (Dock.StartsWithWindows) Dock.StartsWithWindows = true; }); // points it at this copy, in case an older one was replaced
             app.Dispatcher.BeginInvoke((Action)Fx.Warm, DispatcherPriority.ApplicationIdle);
-            WinKey.Start(what => app.Dispatcher.BeginInvoke((Action)delegate { dock.Toggle(what); }));
+            WinKey.Start(what => app.Dispatcher.BeginInvoke((Action)delegate { Dock.Summon(what); }));
             app.Run();
             wait.Unregister(null); wait2.Unregister(null);
         }
@@ -1177,6 +1192,7 @@ public static class App
         var moved = Settings.Parse(File.ReadAllText(Path.Combine(to, "settings.json"))); ok(moved.Gap == 9 && moved.Pins[0] == Path.Combine(to, "pins", "a.lnk") && File.Exists(moved.Pins[0]) && moved.Pins[1] == "steam:1");
         ok(Crashed(unchecked((int)Native.Broken)) && Crashed(unchecked((int)0xE0434352)) && !Crashed(0) && !Crashed(1) && !Crashed(-1));
         var gl = Glass.Make(new byte[80 * 40 * 4], 80, 40, 12, 5); ok(gl.PixelWidth == 80);
+        ok(Settings.Parse("{\"IconSize\":26.7477}").IconSize == 27);
         // settings from the version with one switch per widget
         ok(Settings.Parse("{\"ShowMedia\":false,\"ShowQuick\":false}").Widgets.SequenceEqual(new[] { "system", "weather", "clock", "ai" }) && Settings.Parse("{\"Magnify\":false}").HoverFx == "Off" && Settings.Parse(new JavaScriptSerializer().Serialize(new Settings())).Widgets.Contains("media") && Settings.Parse("{\"HoverFx\":\"Calm\",\"Widgets\":[\"clock\",\"clock\",null]}").Widgets.Count == 1);
         // tray messages: add, hide, version, remove

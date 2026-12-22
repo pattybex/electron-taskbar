@@ -72,11 +72,11 @@ public class Preview : Window
         int me = ++asked;
         if (!IsVisible)
         {
-            double k = PresentationSource.FromVisual(D).CompositionTarget.TransformToDevice.M11; var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+            double k = PresentationSource.FromVisual(D).CompositionTarget.TransformToDevice.M11; var on = D.Area;
             double h = Tall + 150, y = S.Position == "Top" ? D.BarTop + D.BarHeight : D.BarTop - h; BitmapSource b = null;
-            try { b = await Task.Run(() => Glass.Soft(scr.X, scr.Y + (int)(y * k), scr.Width, (int)(h * k))); } catch (Exception e) { App.Log(e); } // without it the plain tint is used
+            try { b = await Task.Run(() => Glass.Soft((int)Math.Round(on.X * k), (int)(y * k), (int)Math.Round(on.Width * k), (int)(h * k))); } catch (Exception e) { App.Log(e); } // without it the plain tint is used
             if (me != asked) return; // the mouse has already gone
-            Behind(b, new Rect(0, y, scr.Width / k, h));
+            Behind(b, new Rect(on.X, y, on.Width, h));
         }
         if (a.Windows.Count > 0 && a.Tile != null && a.Tile.IsVisible) Open(a, D.CentreOf(a.Tile));
     }
@@ -106,13 +106,13 @@ public class Preview : Window
         var c = GlassPanel.Tone(S); if (behind == null) c.A = 235; else c.A = Math.Max((byte)105, c.A); tint = Goo.Ice(new SolidColorBrush(c));
 
         Clear();
-        double sw = SystemParameters.PrimaryScreenWidth, most = Math.Max(70, Math.Min(300, (sw - 40) / a.Windows.Count - 16));
+        double most = Math.Max(70, Math.Min(300, (D.Area.Width - 40) / a.Windows.Count - 16));
         foreach (var w in a.Windows) row.Children.Add(Card(a, w, most));
         row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double pw = row.DesiredSize.Width; panelH = row.DesiredSize.Height;
         double room = S.IconSize * S.Grow() * 1.4 + 8 - S.Gap; // clear of the icon and the water when they swell
         reach = room + D.BarHeight / 2; // from the panel to the middle of the icon
-        double mid = Math.Max(10 + pw / 2, Math.Min(sw - 10 - pw / 2, centre));
+        double mid = Math.Max(D.Area.X + 10 + pw / 2, Math.Min(D.Area.Right - 10 - pw / 2, centre));
         icon = centre; x.To = mid; span.To = pw;
         if (fresh) { x.X = mid; span.X = pw; x.V = span.V = outward.X = outward.V = wide.X = wide.V = high.X = high.V = 0; Width = 10; }
         outward.To = wide.To = high.To = 1;

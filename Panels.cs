@@ -118,7 +118,7 @@ public class GlassPanel : Window
 
     public GlassPanel(Dock d, Settings s, string title, double w, double h)
     {
-        D = d; S = s; Title = title; Width = w; Height = Math.Min(h, SystemParameters.PrimaryScreenHeight - d.BarHeight - 40);
+        D = d; S = s; Title = title; Width = w; Height = Math.Min(h, d.Area.Height - d.BarHeight - 40);
         WindowStyle = WindowStyle.None; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false; Topmost = true; UseLayoutRounding = true;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize = 13;
@@ -149,9 +149,9 @@ public class GlassPanel : Window
     }
     public void OpenAt(double centre)
     {
-        double sw = SystemParameters.PrimaryScreenWidth; bool top = S.Position == "Top";
+        bool top = S.Position == "Top";
         dpi = PresentationSource.FromVisual(D).CompositionTarget.TransformToDevice.M11;
-        double left = Math.Max(12, Math.Min(sw - 12 - Width, centre - Width / 2)), up = top ? D.BarTop + D.BarHeight + 4 : D.BarTop - Height - 4;
+        double left = Math.Max(D.Area.X + 12, Math.Min(D.Area.Right - 12 - Width, centre - Width / 2)), up = top ? D.BarTop + D.BarHeight + 4 : D.BarTop - Height - 4;
         x = (int)(left * dpi); y = (int)(up * dpi);
         bool move = S.PanelFx != "Off" && SystemParameters.ClientAreaAnimation;
         way = S.PanelFx == "Fade" ? new Vector() : S.PanelFx == "Side" ? new Vector(-110, 0) : new Vector(0, (top ? -1 : 1) * (S.PanelFx == "Spring" ? 90 : 60));
@@ -179,8 +179,8 @@ public class GlassPanel : Window
         if (closing) return false;
         bool busy = false;
         for (int i = 0, n = Loop.Steps(dt); i < n; i++) busy = S.PanelFx == "Spring" ? rest.Step(dt / n, 260, 20) : rest.Step(dt / n, 700, 51);
-        age += dt; Body.Opacity = Math.Max(Body.Opacity, Goo.Clamp(age / .09)); At(rest.X);
-        if (busy || age < .09) return true;
+        age += dt; Body.Opacity = Math.Max(Body.Opacity, Goo.Smooth(age / .11)); At(rest.X);
+        if (busy || age < .11) return true;
         Body.CacheMode = null; return false;
     }
     void Sink(object o, System.ComponentModel.CancelEventArgs e) // back behind the bar, then really close
@@ -189,11 +189,11 @@ public class GlassPanel : Window
         closing = true;
         if (Keep) e.Cancel = true;
         if (!animate) { if (Keep) Stow(); return; }
-        int me = ++turn; e.Cancel = true; IsHitTestVisible = false; Body.CacheMode = Flat(); double from = rest.X, t = 0;
+        int me = ++turn; e.Cancel = true; IsHitTestVisible = false; Body.CacheMode = Flat(); double from = rest.X, t = 0, seen = Body.Opacity;
         Loop.Run(delegate(double dt)
         {
             if (gone || me != turn) return false;
-            t += dt / .09; Body.Opacity = Math.Min(Body.Opacity, 1 - Goo.Clamp(t)); At(from + .5 * Goo.Clamp(t) * Goo.Clamp(t));
+            t += dt / .12; Body.Opacity = seen * (1 - Goo.Smooth(t)); At(from + .5 * Goo.Clamp(t) * Goo.Clamp(t));
             if (t >= 1) Close();
             return t < 1;
         });

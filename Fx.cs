@@ -14,12 +14,17 @@ using System.Windows.Threading;
 public class Spring
 {
     public double X, V, To;
+    double aim, was = double.NaN, push; // aim glides to To, so every movement gathers speed instead of starting with a jerk
     public Spring(double x) { X = To = x; }
+    public void Push(double speed) { push += speed; } // a shove, handed over within a few frames
     public bool Step(double dt, double stiff, double damp) // true while still moving
     {
-        V += ((To - X) * stiff - V * damp) * dt;
-        X += V * dt;
-        if (Math.Abs(To - X) < .0008 && Math.Abs(V) < .008) { X = To; V = 0; return false; }
+        if (X != was) aim = X; // put somewhere else since
+        aim += (To - aim) * Math.Min(1, Math.Sqrt(stiff) * 2.9 * dt);
+        double p = push * Math.Min(1, dt * 60); push -= p;
+        V += ((aim - X) * stiff - V * damp) * dt + p;
+        X += V * dt; was = X;
+        if (Math.Abs(To - X) < .0008 && Math.Abs(V) < .008 && Math.Abs(push) < .01) { X = was = aim = To; V = push = 0; return false; }
         return true;
     }
 }
@@ -29,7 +34,8 @@ public class Pop
 {
     public static bool Loose; // the bouncy setting
     public double Held; // stays at least this lifted, while its preview is out
-    readonly Spring shine = new Spring(0), size = new Spring(1), lift = new Spring(0), lean = new Spring(0), skew = new Spring(0);
+    readonly Spring shine = new Spring(0), size = new Spring(1), lift = new Spring(0), lean = new Spring(0), skew = new Spring(0), hop = new Spring(0);
+    Func<bool> hopping; double beat; // how far into the hop
     readonly ScaleTransform st = new ScaleTransform(1, 1); readonly RotateTransform rt = new RotateTransform();
     readonly SkewTransform kt = new SkewTransform(); readonly TranslateTransform tt = new TranslateTransform();
     readonly FrameworkElement el; readonly Rectangle glow = new Rectangle { IsHitTestVisible = false, Opacity = 0 };
@@ -52,7 +58,8 @@ public class Pop
         lean.To = grow == 0 ? 0 : side * (Loose ? 8 : 2.5) * near; skew.To = grow == 0 ? 0 : side * (Loose ? -6 : -1.5) * near;
         Wake();
     }
-    public void Kick(double force) { if (!Loose) force *= .55; lift.V += force; size.V -= force * .012; if (Loose) lean.V += force * .7; Wake(); }
+    public void Kick(double force) { if (!Loose) force *= .55; lift.Push(force); size.Push(-force * .012); if (Loose) lean.Push(force * .7); Wake(); }
+    public void Hop(Func<bool> on) { hopping = on; hop.To = Loose ? 15 : 9; if (hop.X == 0) beat = 0; Wake(); } // up and down in one even wave for as long as on() says so
     void Wake()
     {
         if (!painted)
@@ -70,12 +77,14 @@ public class Pop
     {
         int n = Loop.Steps(dt); bool busy = false;
         for (int i = 0; i < n; i++)
-            busy = size.Step(dt / n, 420, Loose ? 20 : 36) | lift.Step(dt / n, 380, Loose ? 18 : 33) | lean.Step(dt / n, 300, Loose ? 14 : 30) | skew.Step(dt / n, 300, Loose ? 16 : 30) | shine.Step(dt / n, 260, 32);
-        double stretch = Math.Max(-.25, Math.Min(.25, lift.V * .0007)); // stretch on the way up, squash on landing
+            busy = size.Step(dt / n, 380, Loose ? 25 : 38) | lift.Step(dt / n, 340, Loose ? 23 : 36) | lean.Step(dt / n, 260, Loose ? 20 : 31) | skew.Step(dt / n, 260, Loose ? 20 : 31) | shine.Step(dt / n, 260, 32) | hop.Step(dt / n, 90, 19);
+        if (hop.To > 0 && !hopping()) hop.To = 0; // dies down from wherever it is
+        beat += dt * Math.PI * 2 / .8; double rise = hop.X * (1 - Math.Cos(beat)) / 2, speed = hop.X * Math.Sin(beat) * 9;
+        double stretch = Math.Max(-.25, Math.Min(.25, (lift.V + speed) * .0007)); // stretch on the way up, squash on landing
         st.ScaleX = Math.Max(.2, size.X * (1 - stretch)); st.ScaleY = Math.Max(.2, size.X * (1 + stretch));
-        rt.Angle = lean.X; kt.AngleX = skew.X; tt.Y = up * Math.Max(-3, lift.X);
+        rt.Angle = lean.X; kt.AngleX = skew.X; tt.Y = up * (Math.Max(-3, lift.X) + rise);
         glow.Opacity = Goo.Clamp(shine.X);
-        return busy;
+        return busy || hop.To > 0;
     }
     // A lone icon (menu tile): reacts only to its own mouse.
     public static void Hover(FrameworkElement zone, Pop p, double grow)
@@ -128,28 +137,28 @@ public class Fx : Window
         var from = img == null || img.Source == null ? null : PresentationSource.FromVisual(img);
         if (from == null) return;
         if (current != null) current.Close();
-        var p = from.CompositionTarget.TransformFromDevice.Transform(img.PointToScreen(new Point(img.ActualWidth / 2, img.ActualHeight / 2)));
+        var px = img.PointToScreen(new Point(img.ActualWidth / 2, img.ActualHeight / 2)); var p = from.CompositionTarget.TransformFromDevice.Transform(px); var on = Dock.At(px.X, px.Y).Area;
         double dpi = from.CompositionTarget.TransformToDevice.M11;
         if (over != null) { over.Hide(); Native.DwmFlush(); Native.DwmFlush(); }
-        var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds; var source = img.Source; double size = img.ActualWidth;
+        int left = (int)Math.Round(on.X * dpi), top = (int)Math.Round(on.Y * dpi), across = (int)Math.Round(on.Width * dpi), tall = (int)Math.Round(on.Height * dpi); var source = img.Source; double size = img.ActualWidth;
         BitmapSource shot;
-        try { shot = await System.Threading.Tasks.Task.Run(() => Glass.Picture(scr.X, scr.Y, scr.Width, scr.Height)); }
+        try { shot = await System.Threading.Tasks.Task.Run(() => Glass.Picture(left, top, across, tall)); }
         catch (Exception e) { App.Log(e); return; } // no picture, no animation; the app opens all the same
         if (current != null) current.Close();
-        var f = current = new Fx(source, p, size, dpi, shot, style);
+        var f = current = new Fx(source, p, size, dpi, shot, style, on);
         f.Show();
         Loop.Run(delegate(double dt) { try { return f.Step(dt); } catch { f.Close(); throw; } }); // must never stay behind on the screen
     }
 
-    Fx(ImageSource s, Point from, double size, double scale, BitmapSource shot, string style)
+    Fx(ImageSource s, Point from, double size, double scale, BitmapSource shot, string style, Rect on)
     {
-        kind = style; start = from;
+        kind = style; origin = (Vector)on.TopLeft; start = from - origin; // everything in here is measured from the corner of its screen
         // A normal window with a see-through backing: the graphics card composes it. AllowsTransparency
         // would copy the whole screen through the CPU on every frame.
         WindowStyle = WindowStyle.None; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false; Topmost = true; ShowActivated = false; IsHitTestVisible = false; Title = "Electron launch";
-        Left = Top = 0; Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight;
-        icon = s; dpi = scale; work = SystemParameters.WorkArea;
+        Left = on.X; Top = on.Y; Width = on.Width; Height = on.Height;
+        icon = s; dpi = scale; var wa = System.Windows.Forms.Screen.GetWorkingArea(new System.Drawing.Point((int)((on.X + on.Width / 2) * dpi), (int)((on.Y + on.Height / 2) * dpi))); work = new Rect(wa.X / dpi - on.X, wa.Y / dpi - on.Y, wa.Width / dpi, wa.Height / dpi);
         x = new Spring(start.X) { To = Width / 2 + (start.X - Width / 2) * .12 }; y = new Spring(start.Y) { To = Height * .46 };
         a = new Spring(size * .55) { To = Size }; b = new Spring(size * .55) { To = Size };
         if (kind == "Water drop") wob.V = .9;
@@ -186,13 +195,13 @@ public class Fx : Window
     public static void Warm()
     {
         var dot = BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgr32, null, new byte[16 * 16 * 4], 64);
-        var f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Water drop");
+        var f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Water drop", new Rect(0, 0, 800, 600));
         for (int i = 0; i < 3; i++) f.Step(.016);
         f.win = Native.FindWindow("Progman", null); f.t = 1; f.Step(.016);
         f.Close();
-        f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Grow"); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.Step(.016); f.Close();
+        f = new Fx(dot, new Point(100, 100), 30, 1, dot, "Grow", new Rect(0, 0, 800, 600)); f.Step(.016); f.win = Native.FindWindow("Progman", null); f.t = 1; f.Step(.016); f.Close();
     }
-    double rest; // size of the drop while it waits
+    readonly Vector origin; double rest; // size of the drop while it waits
     void Blow(double cx, double cy, double w, double h, int n, double speed)
     {
         if (kind != "Water drop") return;
@@ -209,7 +218,8 @@ public class Fx : Window
         t += dt;
         if (win == IntPtr.Zero && look) { look = false; Look(); }
         Native.RECT r;
-        if (win != IntPtr.Zero && (kind == "Grow" ? Native.Frame(win, out r) : Native.GetWindowRect(win, out r)) && r.R - r.L > 60 && !Native.IsIconic(win)) target = new Rect(r.L / dpi, r.T / dpi, (r.R - r.L) / dpi, (r.B - r.T) / dpi); // follows a window that is still settling
+        if (win != IntPtr.Zero && (kind == "Grow" ? Native.Frame(win, out r) : Native.GetWindowRect(win, out r)) && r.R - r.L > 60 && !Native.IsIconic(win)) target = new Rect(r.L / dpi - origin.X, r.T / dpi - origin.Y, (r.R - r.L) / dpi, (r.B - r.T) / dpi); // follows a window that is still settling
+        if (win != IntPtr.Zero && !new Rect(0, 0, Width, Height).Contains(target.X + target.Width / 2, target.Y + target.Height / 2)) { win = IntPtr.Zero; t = Math.Max(t, GiveUp + .01); } // it opened on another screen
 
         bool drop = kind == "Water drop", grow = kind == "Grow", open = win != IntPtr.Zero && t > (drop ? .24 : .1), give = win == IntPtr.Zero && t > GiveUp;
         if (open)
@@ -260,7 +270,7 @@ public class Fx : Window
     {
         if (win != IntPtr.Zero) { var hide = target; hide.Inflate(14, 14); hide.Intersect(work); if (!hide.IsEmpty) dc.DrawRectangle(behind, null, hide.Width > 0 ? hide : target); }
         double k = 1 - Goo.Smooth(g * 6), s = Math.Min(a.X, 60); if (k < .01) return;
-        var at = new Rect(x.X - s, y.X - s + (win == IntPtr.Zero ? Math.Sin(t * 4) * 3 : 0), 2 * s, 2 * s); double i = s * .42;
+        var at = new Rect(x.X - s, y.X - s + (win == IntPtr.Zero ? Math.Sin(t * 4) * 3 * Goo.Smooth(t / .5) : 0), 2 * s, 2 * s); double i = s * .42;
         dc.PushOpacity(k * Goo.Clamp(t / .08)); dc.DrawRoundedRectangle(lens, null, at, s * .45, s * .45); dc.DrawRoundedRectangle(body, rim, at, s * .45, s * .45);
         at.Inflate(-i, -i); dc.DrawImage(icon, at); dc.Pop();
     }

@@ -17,7 +17,7 @@ using System.Windows.Threading;
 public partial class Dock
 {
     // ---------- timer and stopwatch: kept here, so they run on when the bar is rebuilt ----------
-    int minutes = 25; DateTime? ends, began; DateTime rang; TimeSpan pause = TimeSpan.FromMinutes(25), ran; // pause: what is left while it stands still; ran: before the last start
+    static int minutes = 25; static DateTime? ends, began; static DateTime rang; static TimeSpan pause = TimeSpan.FromMinutes(25), ran; // pause: what is left while it stands still; ran: before the last start
     static bool awake; readonly double[] history = new double[31]; // CPU, newest last
     [DllImport("kernel32")] static extern uint SetThreadExecutionState(uint s);
     [StructLayout(LayoutKind.Sequential)] struct BIN { public int len; public long bytes, count; }
@@ -38,9 +38,9 @@ public partial class Dock
 
     void Ring() // also while a game has the screen
     {
-        if (ends == null || DateTime.Now < ends) return;
+        if (main != null || ends == null || DateTime.Now < ends) return;
         ends = null; pause = TimeSpan.FromMinutes(minutes); rang = DateTime.Now; System.Media.SystemSounds.Exclamation.Play();
-        if (away == 1) { Go(0); greet = DateTime.Now.AddSeconds(6); }
+        foreach (var d in All) if (d.away == 1) { d.Go(0); d.greet = DateTime.Now.AddSeconds(6); }
     }
     void Menu(FrameworkElement at, Func<List<MenuItem>> entries) { at.MouseRightButtonUp += delegate(object o, MouseButtonEventArgs e) { OpenMenu(at, entries()); e.Handled = true; }; }
 
