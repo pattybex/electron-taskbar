@@ -7,6 +7,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 public class Win { public IntPtr H; public string Title, Exe, Aumid; }
 
@@ -81,7 +82,7 @@ public static class Native
     [DllImport("user32")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint how);
     public static void SeeThrough(IntPtr h, bool through)
     {
-        if (through) HwndSource.FromHwnd(h).AddHook(KeepLayered);
+        HwndSource.FromHwnd(h).AddHook(Stay); if (through) HwndSource.FromHwnd(h).AddHook(KeepLayered);
         SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x08080080 | (through ? 0x20 : 0)); // LAYERED | NOACTIVATE | TOOLWINDOW
         SetLayeredWindowAttributes(h, 0, 255, 2);
         var all = new RECT { L = -1, T = -1, R = -1, B = -1 }; int on = 1;
@@ -89,6 +90,12 @@ public static class Native
         DwmSetWindowAttribute(h, 3, ref on, 4); // no fade-in of its own
     }
     public static void WholeFrame(IntPtr h) { var all = new RECT { L = -1, T = -1, R = -1, B = -1 }; DwmExtendFrameIntoClientArea(h, ref all); } // the title bar's material behind the whole window
+    // "Show desktop" and Win+D minimise whatever they can see, the bar too, and may never bring it back. None of these windows has a button to do that with, so each comes straight back.
+    static IntPtr Stay(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
+    {
+        if (m == 5 && w == (IntPtr)1) Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Send, (Action)delegate { ShowWindowAsync(h, 4); });
+        return IntPtr.Zero;
+    }
     // WPF takes LAYERED off again, and without it TRANSPARENT does nothing: the window then swallows every click on the screen.
     static IntPtr KeepLayered(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
     {
