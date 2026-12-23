@@ -73,6 +73,7 @@ public static class Native
     [DllImport("user32")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint f);
     [DllImport("user32")] public static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint f);
     [DllImport("dwmapi")] public static extern int DwmFlush();
+    [DllImport("shell32")] public static extern void SHChangeNotify(int what, int how, IntPtr a, IntPtr b);
     [DllImport("dwmapi")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref RECT margins);
     [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
 

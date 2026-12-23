@@ -98,22 +98,24 @@ public partial class Dock
     }
     // Cursor and sounds only: the bar does not have to be made again for them.
     readonly DispatcherTimer tune = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
-    void Tune() { double dpi = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11; Pointer.Wear(S, dpi); Feel.Wear(S); }
+    void Tune() { double dpi = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11; Pointer.Wear(S, dpi); Feel.Wear(S); Wall.Wear(S); }
     void Lend() { if (!S.Cursor) { S.Cursor = true; S.Notify(); } }
 
     // The home page and the libraries. Each page is filled the first time it is looked at. Returns what to do when a page comes up.
     Action<string> Libraries(Window w, Brush desk, Action<string> open)
     {
-        Func<string, FrameworkElement> at = n => (FrameworkElement)w.FindName(n); bool busy = false; var ready = new HashSet<string>(); Border homeBar = (Border)at("HomeBar"), homeCursor = (Border)at("HomeCursor"), homeSounds = (Border)at("HomeSounds"), off = (Border)at("BarOff"); string shown = "Home";
+        Func<string, FrameworkElement> at = n => (FrameworkElement)w.FindName(n); bool busy = false; var ready = new HashSet<string>(); Border homeBar = (Border)at("HomeBar"), homeCursor = (Border)at("HomeCursor"), homeSounds = (Border)at("HomeSounds"), homeWall = (Border)at("HomeWall"), off = (Border)at("BarOff"); string shown = "Home";
         ListBox pointers = (ListBox)at("PointerList"), trails = (ListBox)at("TrailList"), clicks = (ListBox)at("ClickList"), sounds = (ListBox)at("SoundList"), tab = (ListBox)at("CursorTab");
+        var walls = Wallpapers(w); var small = new WallView(196, 116, PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11); homeWall.Child = small; homeWall.MouseEnter += delegate { small.Live = SystemParameters.ClientAreaAnimation; }; homeWall.MouseLeave += delegate { small.Live = false; };
         Action home = delegate
         {
+            small.Show(new Wall.Look(Wall.Of(S.WallStyle), S.Paper)); homeWall.Opacity = S.Live ? 1 : .4;
             homeBar.Child = Mini(S.Style, desk, 196, 116); homeBar.Opacity = S.Bar ? 1 : .4; homeCursor.Opacity = S.Cursor ? 1 : .4; homeSounds.Opacity = S.Sounds ? 1 : .4;
             var c = new Card("Home", "", S, 196, 116); homeCursor.Child = c; var s = new Card("Sound", S.Sound, S, 196, 116) { Accent = B(S.Accent) }; homeSounds.Child = s;
         };
         homeCursor.Background = homeSounds.Background = Brushes.Transparent; homeCursor.MouseEnter += delegate { var c = (Card)homeCursor.Child; c.Held = true; c.Play(.1); }; homeCursor.MouseLeave += delegate { ((Card)homeCursor.Child).Held = false; };
         homeSounds.MouseLeftButtonDown += delegate { ((Card)homeSounds.Child).Play(.3); Taps.Try(S); };
-        ((Button)at("GoBar")).Click += delegate { open("Look"); }; ((Button)at("GoCursor")).Click += delegate { open("Cursor"); }; ((Button)at("GoSounds")).Click += delegate { open("Sounds"); };
+        ((Button)at("GoBar")).Click += delegate { open("Look"); }; ((Button)at("GoCursor")).Click += delegate { open("Cursor"); }; ((Button)at("GoSounds")).Click += delegate { open("Sounds"); }; ((Button)at("GoWall")).Click += delegate { open("Wallpapers"); };
         Action show = delegate { off.Visibility = !S.Bar && (shown == "Look" || shown == "Layout" || shown == "Animations") ? Visibility.Visible : Visibility.Collapsed; if (shown == "Home") home(); };
         ((Button)at("BarOn")).Click += delegate { S.Bar = true; S.Notify(); save.Stop(); save.Start(); };
 
@@ -141,7 +143,7 @@ public partial class Dock
 
         return delegate(string page)
         {
-            shown = page; show(); if (page == "Cursor") tabbed(); if (page == "Sounds" && ready.Add(page)) fill(sounds, () => Cards(sounds, "Sound", Taps.Kinds, "Sound"));
+            shown = page; show(); if (page == "Wallpapers") walls(); if (page == "Cursor") tabbed(); if (page == "Sounds" && ready.Add(page)) fill(sounds, () => Cards(sounds, "Sound", Taps.Kinds, "Sound"));
             if (page == "Home") ((Card)homeCursor.Child).Play(2.4);
         };
     }

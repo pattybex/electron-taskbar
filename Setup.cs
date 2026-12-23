@@ -31,7 +31,7 @@ public static class Setup
             try
             {
                 Directory.CreateDirectory(Folder); File.WriteAllBytes(Exe, File.ReadAllBytes(Me)); // not Copy: that would take along the "from the internet" mark, and Windows would warn again at every start
-                using (var k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue("Downloaded", Me);
+                using (var k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue("Downloaded", Me); Native.SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); // the icon may be a new one
                 return true;
             }
             catch (Exception e) { if (i < 10) { Thread.Sleep(300); continue; } App.Log(e); return false; } // the version before may still be closing. Otherwise it simply runs from where it is
@@ -41,7 +41,7 @@ public static class Setup
         try
         {
             if (!Here) return;
-            dynamic l = ((dynamic)Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"))).CreateShortcut(Link); l.TargetPath = Exe; l.Description = "Taskbar, cursor and click sounds"; l.Save(); File.Delete(OldLink);
+            dynamic l = ((dynamic)Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"))).CreateShortcut(Link); l.TargetPath = Exe; l.Description = "Taskbar, cursor, click sounds and live wallpapers"; l.Save(); File.Delete(OldLink);
             using (var k = Registry.CurrentUser.CreateSubKey(Key))
             {
                 k.SetValue("DisplayName", "Electron"); k.SetValue("DisplayIcon", Exe); k.SetValue("DisplayVersion", Update.Name(Update.Mine)); k.SetValue("Publisher", "pattybex"); k.SetValue("InstallLocation", Folder);

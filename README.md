@@ -2,7 +2,7 @@
 
 # Electron
 
-A free app that makes Windows 11 feel like yours. It has three parts, and you switch on the ones you want: a **taskbar** that moves like liquid, animated **cursors** with trails and click effects, and satisfying **click sounds**.
+A free app that makes Windows 11 feel like yours. It has four parts, and you switch on the ones you want: a **taskbar** that moves like liquid, **live wallpapers**, animated **cursors** with trails and click effects, and satisfying **click sounds**.
 
 **[Website](https://pattybex.github.io/electron-taskbar/)** | **[Download Electron.exe](https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe)**
 
@@ -15,6 +15,13 @@ A free app that makes Windows 11 feel like yours. It has three parts, and you sw
 - Over 30 widgets you drag onto the bar: music, sound waves, a volume mixer for each app, sound output, screen brightness, graphics card, the app that uses your PC the most, ping, to-do list, countdown, water tracker, colour picker, weather, sunrise and sunset, timer, notes, internet speed, Claude usage, your apps and more
 - Styles, accent colours and your own photo as the background. **Liquid metal** makes the bar, the previews and the menus molten chrome that flows when something moves and lies still when nothing does
 - A choice of animations: apps can open out of a water drop, a drop of liquid metal, a portal, a black hole or like a genie, burn their way through the screen or shatter it like glass, an app that is already open can grow out of its preview, icons can wobble like jelly, flip like a coin or light up like neon, and all of it can be turned off
+
+## Live wallpapers
+
+- 17 moving wallpapers behind your desktop icons: silk, liquid metal, liquid glass, lava, aurora, a black hole, deep space, neon drive, rain on a window and more. Two of them take your own photo
+- Each one keeps its own set-up: ready-made colours or your own, speed, size, brightness, film grain and how much it follows your mouse. They can move with your music, and Horizon follows the time of day
+- Light: the graphics card draws them, and they stop by themselves while a game or an app covers the desktop. The glass of the bar shows the wallpaper moving behind it
+- Your own Windows wallpaper stays as it is, and is back the moment you turn this off
 
 ## Cursor
 
@@ -29,7 +36,7 @@ A free app that makes Windows 11 feel like yours. It has three parts, and you sw
 
 1. **[Download Electron.exe](https://github.com/pattybex/electron-taskbar/releases/latest/download/Electron.exe)**. It is the only file you need.
 2. Open it. It is not signed, so Windows may show a blue warning. If you are happy to run it, choose **More info**, then **Run anyway**.
-3. Pick a style and press **Install**. That is all: Electron puts itself in place and becomes your taskbar. The cursor and the sounds are off until you turn them on under **Home**. Nothing on your PC changes before that.
+3. Pick a style and press **Install**. That is all: Electron puts itself in place and becomes your taskbar. The wallpapers, the cursor and the sounds are off until you turn them on under **Home**. Nothing on your PC changes before that.
 
 ## Uninstall
 
@@ -41,6 +48,8 @@ It needs 64-bit Windows 11 and shows on every monitor.
 
 - Installs for your account only, in `%LOCALAPPDATA%\Programs\Electron taskbar`, without needing administrator rights. Your settings are in `%LOCALAPPDATA%\Electron taskbar`.
 - Hides the Windows taskbar while it runs, and puts it back when it quits. If it crashes, it starts itself again.
+- Shows a live wallpaper in a window of its own behind the desktop icons, only while you have one on. It changes nothing about your Windows wallpaper.
+- A wallpaper that moves with your music listens to what your PC is playing, never to the microphone. Nothing is kept or sent.
 - Gives Windows its own cursors while the cursor part is on, and has Windows put yours back when you turn it off, quit or uninstall.
 - Trails, click effects and click sounds need to know when the mouse moves or a button is pressed. Nothing about it is kept or sent, and nothing listens while they are off.
 - Listens for the Windows key so it can open its own menu. You can turn that off in the settings.

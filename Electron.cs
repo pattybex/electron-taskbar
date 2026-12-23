@@ -28,7 +28,7 @@ using Microsoft.Win32;
 using Path = System.IO.Path;
 [assembly: AssemblyTitle("Electron")]
 [assembly: AssemblyProduct("Electron taskbar")]
-[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyVersion("1.9.0.0")]
 
 public class GroupApp { public string Id { get; set; } public string Name { get; set; } }
 public class AppGroup
@@ -96,6 +96,12 @@ public class Settings : INotifyPropertyChanged
     public double SoundVolume { get; set; } public double SoundTone { get; set; } // percent; tone 50 is as it was made
     public bool SoundUp { get; set; } // letting go of the button sounds too
 
+    public bool Live { get; set; } // a live wallpaper
+    public string WallStyle { get; set; } // one of Wall.Kinds
+    public Dictionary<string, WallLook> WallLooks { get; set; } // how each of them is set up
+    [ScriptIgnore] public WallLook Paper { get { WallLook l; if (!WallLooks.TryGetValue(WallStyle, out l)) WallLooks[WallStyle] = l = new WallLook(); return l; } } // the one in use
+    public string WallFps { get; set; } public string WallDetail { get; set; } // frames a second; Automatic, Sharp, Light
+
     public List<AppGroup> Groups { get; set; } // null until the first app scan fills it
     public Dictionary<string, List<string>> Events { get; set; } // yyyy-MM-dd to texts
 
@@ -125,7 +131,7 @@ public class Settings : INotifyPropertyChanged
 
     public Settings()
     {
-        CursorStyle = "Glass"; CursorSize = 100; CursorColour = FxColour = ""; Trail = "Comet"; Click = "Ripple"; TrailSize = ClickSize = 100; Sound = "Thock"; SoundVolume = 60; SoundTone = 50; Bar = CursorMoves = SoundUp = true;
+        WallStyle = "Silk"; WallLooks = new Dictionary<string, WallLook>(); WallFps = "60"; WallDetail = "Automatic"; CursorStyle = "Glass"; CursorSize = 100; CursorColour = FxColour = ""; Trail = "Comet"; Click = "Ripple"; TrailSize = ClickSize = 100; Sound = "Thock"; SoundVolume = 60; SoundTone = 50; Bar = CursorMoves = SoundUp = true;
         ResetLook(); ShowSearch = ReplaceTaskbar = WinKey = AiBars = AutoHide = AutoUpdate = true; EdgeWait = 1; Widgets = new List<string> { "system", "media", "weather", "tray", "quick", "clock" }; City = Note = ""; Todos = new List<Todo>(); Zone = "New York"; Events = new Dictionary<string, List<string>>();
     }
 
@@ -165,6 +171,8 @@ public class Settings : INotifyPropertyChanged
         s.Note = s.Note ?? ""; s.Todos = (s.Todos ?? new List<Todo>()).Where(t => t != null && !string.IsNullOrWhiteSpace(t.Text)).ToList(); s.Zone = s.Zone ?? "New York"; s.Count = s.Count ?? "New Year"; if (s.DrinkGoal < 1) s.DrinkGoal = 8;
         s.CursorSize = Clamp(s.CursorSize, 75, 225); s.TrailSize = Clamp(s.TrailSize, 40, 200); s.ClickSize = Clamp(s.ClickSize, 40, 200); s.SoundVolume = Clamp(s.SoundVolume, 0, 100); s.SoundTone = Clamp(s.SoundTone, 0, 100);
         if (!Pointer.Styles.Contains(s.CursorStyle)) s.CursorStyle = "Windows"; if (!Sparks.Trails.Contains(s.Trail)) s.Trail = "Off"; if (!Sparks.Clicks.Contains(s.Click)) s.Click = "Off"; if (!Taps.Kinds.Contains(s.Sound)) s.Sound = Taps.Kinds[0];
+        s.WallStyle = Wall.Of(s.WallStyle).Name; if (s.WallFps != "30" && s.WallFps != "120") s.WallFps = "60"; if (s.WallDetail != "Sharp" && s.WallDetail != "Light") s.WallDetail = "Automatic";
+        s.WallLooks = (s.WallLooks ?? new Dictionary<string, WallLook>()).Where(p => p.Value != null && Wall.Kinds.Any(k => k.Name == p.Key)).ToDictionary(p => p.Key, p => p.Value); foreach (var l in s.WallLooks.Values) l.Fix();
         s.CursorColour = Colour(s.CursorColour); s.FxColour = Colour(s.FxColour);
         if (s.Events == null) s.Events = new Dictionary<string, List<string>>();
         if (s.Groups != null) { s.Groups.RemoveAll(g => g == null || g.Apps == null); foreach (var g in s.Groups) g.Apps.RemoveAll(a => a == null || a.Id == null); }
@@ -280,7 +288,7 @@ public partial class Dock : Window
         ContentRendered += delegate { if (!down && !gone) Slide(false, null); };
         linger.Tick += delegate { if (Busy()) idle = 0; else if (++idle > 2) { idle = 0; linger.Stop(); Look(); } };
         fresh.Tick += delegate { fresh.Stop(); if (away == 0 && IsVisible) Paint(); };
-        dwell.Tick += delegate { if (!Tucked || !OnEdge()) dwell.Stop(); else if (DateTime.Now >= touched.AddSeconds(S.EdgeWait)) { dwell.Stop(); Reveal(); } };
+        dwell.Tick += delegate { if (!Tucked || !OnEdge()) { dwell.Stop(); if (Tucked) Wall.Unfollow(this); } else if (DateTime.Now >= touched.AddSeconds(S.EdgeWait)) { dwell.Stop(); Reveal(); } };
         apps.MouseMove += delegate(object o, MouseEventArgs e) { Wave(e.GetPosition(apps).X); };
         apps.MouseLeave += delegate { Wave(-9999); };
         bar.MouseMove += delegate(object o, MouseEventArgs e) // the outline makes room for the icons, and swells a little for widgets
@@ -302,7 +310,8 @@ public partial class Dock : Window
         retry.Tick += delegate { Save(); }; noted.Tick += delegate { noted.Stop(); Note("Changes save by themselves"); };
         save.Tick += delegate { save.Stop(); Everywhere(); Save(); }; tune.Tick += delegate { tune.Stop(); Tune(); Save(); };
         if (main != null) return;
-        SystemEvents.DisplaySettingsChanged += delegate { Dispatcher.BeginInvoke((Action)Everywhere); };
+        Wall.Turned = delegate { Dispatcher.BeginInvoke((Action)delegate { foreach (var d in All.ToList()) d.Paint(); }); };
+        SystemEvents.DisplaySettingsChanged += delegate { Dispatcher.BeginInvoke((Action)Everywhere); Wall.Changed(); }; SystemEvents.SessionSwitch += delegate(object o, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionLock) Wall.Locked(true); else if (e.Reason == SessionSwitchReason.SessionUnlock) Wall.Locked(false); };
         SystemEvents.UserPreferenceChanged += delegate(object o, UserPreferenceChangedEventArgs e)
         { if (e.Category == UserPreferenceCategory.Desktop) Dispatcher.BeginInvoke((Action)delegate { foreach (var d in All) d.Paint(); }); };
     }
@@ -316,7 +325,7 @@ public partial class Dock : Window
         var src = HwndSource.FromHwnd(hwnd); src.AddHook(Hook);
         src.CompositionTarget.BackgroundColor = Colors.Transparent;
         Apply();
-        heard = delegate(IntPtr k, uint ev, IntPtr h, int obj, int child, uint th, uint tm) { if (main == null) Feel.Calm(Game()); Look(); if (away != 0) return; looks = 3; fresh.Stop(); fresh.Start(); if (!Native.Mine(Native.GetForegroundWindow())) Front(); Tick(); };
+        heard = delegate(IntPtr k, uint ev, IntPtr h, int obj, int child, uint th, uint tm) { if (main == null) { Feel.Calm(Game()); Wall.See(); } Look(); if (away != 0) return; looks = 3; fresh.Stop(); fresh.Start(); if (!Native.Mine(Native.GetForegroundWindow())) Front(); Tick(); };
         hook1 = Native.SetWinEventHook(3, 3, IntPtr.Zero, heard, 0, 0, 2); // another app came to the front
         hook2 = Native.SetWinEventHook(0x16, 0x17, IntPtr.Zero, heard, 0, 0, 2); // minimised or back again
         beat.Tick += delegate { Tick(); };
@@ -328,7 +337,7 @@ public partial class Dock : Window
 
     IntPtr Hook(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
     {
-        if (m == taskbarCreated && Taskbar.Real() != realBar) { realBar = Taskbar.Real(); registered = false; Dispatcher.BeginInvoke((Action)Apply); settled.Stop(); settled.Start(); } // Explorer has (re)started
+        if (m == taskbarCreated && Taskbar.Real() != realBar) { realBar = Taskbar.Real(); registered = false; Dispatcher.BeginInvoke((Action)Apply); settled.Stop(); settled.Start(); if (main == null) Wall.Changed(); } // Explorer has (re)started
         else if (m == 0x200 && Tucked) Dispatcher.BeginInvoke((Action)Touch);
         else if (m == 0x21) { handled = true; return (IntPtr)3; } // a press must not take the focus from an open panel: it would close, and the release would open it again
         else if (m == 0x84 && preview.Out) // the empty space above the bar lets the mouse through to the preview behind it
@@ -525,9 +534,9 @@ public partial class Dock : Window
         away = to; beat.Interval = TimeSpan.FromMilliseconds(to == 0 ? 500 : 1000);
         if (to == 0) { if (kept == null || Fx.Cold || !preview.IsVisible) warm.Start(); if (!IsVisible) Show(); Front(); UpdateWidgets(); Paint(); Slide(false, null); return; }
         HideNotice();
-        if (to == 2) { if (panel != null) panel.Close(); Slide(true, Vanish); return; } // no drawing, no polling, memory handed back, one cheap look per second
+        if (to == 2) { if (panel != null) panel.Close(); Slide(true, delegate { Wall.Unfollow(this); Vanish(); }); return; } // no drawing, no polling, memory handed back, one cheap look per second
         if (!IsVisible) Show();
-        Slide(true, delegate { Room(false); Tidy(); });
+        Slide(true, delegate { Wall.Unfollow(this); Room(false); Tidy(); });
     }
     void Reveal()
     {
@@ -560,8 +569,8 @@ public partial class Dock : Window
     // The space above the bar only exists while icons may jump into it.
     void Room(bool on)
     {
-        if (gone) return;
-        on |= preview.Out; double dpi = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11;
+        var shownOn = PresentationSource.FromVisual(this); if (gone || shownOn == null) return; // not on the screen yet
+        on |= preview.Out; double dpi = shownOn.CompositionTarget.TransformToDevice.M11;
         bool top = S.Position == "Top"; int full = (int)Math.Ceiling(Width * dpi), all = (int)Math.Ceiling(Height * dpi), a = on ? top ? stripTop : 0 : stripTop, b = on && top ? all : stripBottom;
         double half = Math.Min(Width, Math.Max(bar.ActualWidth, liquid.Wide)) / 2 + (on ? 44 : 9); // on: icons and water swell sideways too
         int l = Math.Max(0, (int)((Width / 2 - half) * dpi)), r = Math.Min(full, (int)Math.Ceiling((Width / 2 + half) * dpi));
@@ -586,11 +595,11 @@ public partial class Dock : Window
         var r = new Rect((Left + at.X - pad) * k, (Top + at.Y - pad) * k, (bar.ActualWidth + 2 * pad) * k, (bar.ActualHeight + 2 * pad) * k); if (photo == null) r.Intersect(new Rect(scr.X, scr.Y, scr.Width, scr.Height));
         if (!r.IsEmpty && r.Width >= 8 && r.Height >= 8)
         {
-            int x = (int)r.X, y = (int)r.Y, w = (int)r.Width, h = (int)r.Height; double blur = S.Blur * k, part = S.PhotoAt / 100; bool white = S.Style == "White"; string want = photo == null ? null : photo + "|" + w + "|" + h + "|" + blur + "|" + part + "|" + white; bool seen = photo == null && IsVisible && !Tucked;
+            int x = (int)r.X, y = (int)r.Y, w = (int)r.Width, h = (int)r.Height; double blur = S.Blur * k, part = S.PhotoAt / 100; bool white = S.Style == "White"; string want = photo == null ? null : photo + "|" + w + "|" + h + "|" + blur + "|" + part + "|" + white; bool moving = photo == null && Behind(r, k, pad, blur, white), seen = photo == null && IsVisible && !Tucked && !moving; if (moving) want = worn; else Wall.Unfollow(this);
             if (seen) Unseen(true);
             try
             {
-                if (want == null || want != worn) // a photo stays the same until something about it changes
+                if (!moving && (want == null || want != worn)) // a photo stays the same until something about it changes
                 {
                     var b = await System.Threading.Tasks.Task.Run(() => photo == null ? Backdrop.Screen(x, y, w, h, (int)blur) : new Backdrop(Photo.Strip(photo, w, h, part, (int)(pad * k), white), (int)blur));
                     if (gone) return;
@@ -606,6 +615,19 @@ public partial class Dock : Window
         }
         liquid.Draw(); Settle(); liquid.Dress(k, light);
         taking = false; if (again) { again = false; Paint(); }
+    }
+    bool Behind(Rect r, double k, double pad, double blur, bool white) // only a live wallpaper lies behind the bar: its glass gets a small moving picture of it, instead of one photo
+    {
+        var core = Rect.Inflate(r, -pad * k * .6, -pad * k * .6); if (!Wall.On || !IsVisible || Tucked && !dwell.IsEnabled || Native.Windows().Any(w => { Native.RECT q; return !Native.IsIconic(w.H) && Native.GetWindowRect(w.H, out q) && core.IntersectsWith(new Rect(q.L, q.T, Math.Max(0, q.R - q.L), Math.Max(0, q.B - q.T))); })) return false;
+        int per = blur >= 8 ? 4 : 2; bool first = true; var back = new Rect(r.X / k - Left, r.Y / k - Top, r.Width / k, r.Height / k);
+        return Wall.Follow(this, screen, scr, new System.Drawing.Rectangle((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height), per, delegate(byte[] px, int w, int h)
+        {
+            var b = new Backdrop(px, w, h, (int)(blur / per)); Dispatcher.BeginInvoke(DispatcherPriority.Render, (Action)delegate
+            {
+                if (gone || liquid.Glass == null) return; double was = light; light = b.Dim(white); worn = null; sum = 0; liquid.Glass.Behind(b.Sharp, b.Soft);
+                if (first || Math.Abs(light - was) > .004) { first = false; liquid.Own = false; liquid.Murk = .5; liquid.Back = back; liquid.Draw(); Settle(); liquid.Dress(k, light); }
+            });
+        });
     }
     long sum; double light = 1; string worn; // the photo it shows, and how
     void Settle() // tells the glass where it is now
@@ -964,8 +986,8 @@ public partial class Dock : Window
         if (menu != null) menu.IsOpen = false;
         Button at; if (!anchors.TryGetValue(kind, out at)) at = kind == "search" ? searchTile : null;
         var p = kind == "calendar" ? new CalendarPanel(this, S) : kind == "quick" ? new QuickPanel(this, S) : kind == "system" ? new SystemPanel(this, S) : kind == "tray" ? new TrayPanel(this, S) : kind == "weather" ? new WeatherPanel(this, S) : kind == "ai" ? new AiPanel(this, S) : kind == "note" ? new NotePanel(this, S) : kind == "mixer" ? new MixerPanel(this, S) : kind == "todo" ? new TodoPanel(this, S) : kind == "search" ? new StartMenu(this, S, true) : (GlassPanel)Kept();
-        panel = p; panelKind = kind;
-        p.Gone = delegate { if (panel == p) panel = null; };
+        panel = p; panelKind = kind; Wall.Hush(true);
+        p.Gone = delegate { if (panel == p) panel = null; Wall.Hush(All.Any(d => d.panel != null)); };
         var from = at ?? startTile; bool there = from != null && from.IsVisible; p.OpenAt(kind == "start" || !there ? Left + Width / 2 : CentreOf(from), there ? CentreOf(from) : Left + Width / 2);
     }
     // The menu is built ahead of time and kept, so the Windows key only has to show it.
@@ -1092,7 +1114,7 @@ public partial class Dock : Window
         auto.IsChecked = StartsWithWindows; auto.Click += delegate { StartsWithWindows = auto.IsChecked == true; };
 
         var look = (ScrollViewer)w.FindName("Look"); var pool = (ContentControl)w.FindName("Pool"); var host = (Grid)w.FindName("Host"); var pages = (ListBox)w.FindName("Pages"); var pill = (Border)w.FindName("Pill");
-        foreach (var p in new[] { "Home \uE80F", "Taskbar", "Look \uE790", "Layout \uE90E", "Animations \uE945", "Widgets \uECA5", "More", "Cursor \uE8B0", "Sounds \uE767", "General \uE713" })
+        foreach (var p in new[] { "Home \uE80F", "Taskbar", "Look \uE790", "Layout \uE90E", "Animations \uE945", "Widgets \uECA5", "More", "Cursor \uE8B0", "Sounds \uE767", "Wallpapers \uE91B", "General \uE713" })
         {
             if (p.IndexOf(' ') < 0) { pages.Items.Add(new ListBoxItem { IsEnabled = false, Focusable = false, Template = (ControlTemplate)w.FindResource("NavHead"), Content = p }); continue; }
             string name = p.Split(' ')[0]; var g = Glyph(p.Split(' ')[1], 16); g.Margin = new Thickness(0, 0, 14, 0); g.ClearValue(TextBlock.ForegroundProperty);
@@ -1113,7 +1135,7 @@ public partial class Dock : Window
         {
             string page = (string)((ListBoxItem)pages.SelectedItem).Tag; bool water = page == "Widgets";
             look.Visibility = water ? Visibility.Collapsed : Visibility.Visible; look.ScrollToTop();
-            foreach (var n in new[] { "Home", "Look", "Layout", "Animations", "Cursor", "Sounds", "General" }) ((UIElement)w.FindName("Page" + n)).Visibility = n == page ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var n in new[] { "Home", "Look", "Layout", "Animations", "Cursor", "Sounds", "Wallpapers", "General" }) ((UIElement)w.FindName("Page" + n)).Visibility = n == page ? Visibility.Visible : Visibility.Collapsed;
             pool.Content = water ? new WidgetPage(this, S) : null; // built fresh, so it follows the current look
             visit(page); mark.To = ((UIElement)pages.SelectedItem).TranslatePoint(new Point(), pages).Y; come.X = 1; come.V = 0; host.Opacity = 0; host.CacheMode = Goo.Ice(new BitmapCache(PresentationSource.FromVisual(w).CompositionTarget.TransformToDevice.M11));
             w.UpdateLayout(); Loop.Run(glide); // laid out first, so the first frames are not lost to that
@@ -1124,7 +1146,7 @@ public partial class Dock : Window
 
         // Any change applies live after a short pause.
         Action changed = delegate { save.Stop(); save.Start(); };
-        var beside = new[] { "PageCursor", "PageSounds", "HomeCursor", "HomeSounds" }.Select(n => (FrameworkElement)w.FindName(n)).Select(p => p.Name.StartsWith("Home") ? (Visual)p.Parent : p).ToArray(); // nothing in there changes the bar
+        var beside = new[] { "PageCursor", "PageSounds", "PageWallpapers", "HomeCursor", "HomeSounds", "HomeWall" }.Select(n => (FrameworkElement)w.FindName(n)).Select(p => p.Name.StartsWith("Home") ? (Visual)p.Parent : p).ToArray(); // nothing in there changes the bar
         Action<RoutedEventArgs> route = e => { var from = e.OriginalSource as Visual; if (from != null && beside.Any(p => p.IsAncestorOf(from))) { tune.Stop(); tune.Start(); } else changed(); };
         var root = (StackPanel)w.FindName("Root");
         var styles = (ListBox)w.FindName("StyleList");
@@ -1389,6 +1411,10 @@ public static class App
         ok(Taps.Kinds.All(k => new[] { .5, 1, 2 }.All(t => { var w = Taps.Render(k, t == 1, t, 1, 44100); return w.All(v => v >= -1 && v <= 1) && w.Max() > .1 && Math.Abs(w[w.Length - 1]) < .01; })));
         ok(Sparks.Trails.All(k => { var p = new Spray(k, "Off", "", 1, 1); for (int i = 0; i < 90; i++) { p.Move(i * 9, i % 9 * 8, .008); p.Step(.008); } int left = 0; while (p.Step(.008) && left < 400) left++; return left < 200; })); // and then comes to rest
         ok(Sparks.Clicks.All(k => { var p = new Spray("Off", k, "#FF0000", 1, 2); p.Hit(9, 9); bool seen = p.Step(.008); int left = 0; while (p.Step(.008) && left < 400) left++; return seen == (k != "Off") && left < 200; }));
+        // wallpapers: each one's drawing is in the program, its colours are colours; what is saved can only be something that exists; the sky is right all day long
+        ok(Wall.Kinds.All(k => Wall.Rgb(k.Own) != null && System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceInfo(k.Scene + ".cso") != null) && Wall.Palettes.All(p => Wall.Rgb(p.Split('|')[1]) != null) && Wall.Rgb("#12,x,#000000") == null && Wall.Rgb(null) == null);
+        ok(Enumerable.Range(0, 97).All(q => Wall.Sky(q / 4.0).All(v => !float.IsNaN(v) && v >= -2 && v <= 2)) && Wall.Sky(0).SequenceEqual(Wall.Sky(24)));
+        var wl = Settings.Parse("{\"WallStyle\":\"gone\",\"WallFps\":\"999\",\"WallDetail\":null,\"WallLooks\":{\"Lava\":{\"Speed\":9999,\"Colours\":\"red\",\"Photo\":\"..\\\\x.jpg\"},\"Silk\":null}}"); ok(!wl.Live && wl.WallStyle == "Silk" && wl.WallFps == "60" && wl.WallDetail == "Automatic" && wl.Paper.Speed == 100 && wl.WallLooks["Lava"].Speed == 300 && wl.WallLooks["Lava"].Colours == "" && wl.WallLooks["Lava"].Photo == "x.jpg" && Settings.Parse("{\"WallLooks\":null}").Paper.Bright == 100);
         return fail;
     }
 }

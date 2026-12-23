@@ -114,7 +114,7 @@ public static class Glass
 // What lies behind the bar: as it is, very blurred, and how bright it is.
 public class Backdrop
 {
-    public readonly BitmapSource Sharp, Soft; public readonly long Sum; readonly double mean, high;
+    public readonly BitmapSource Sharp, Soft; public long Sum; double mean, high;
     static byte[] spare; // kept for the next picture: megabytes of rubbish each time would make the animations stop for breath
     public static Backdrop Screen(int x, int y, int w, int h, int blur, int soft = 3)
     {
@@ -130,12 +130,21 @@ public class Backdrop
             Soft = Glass.Soft(b, soft);
             var d = b.LockBits(new System.Drawing.Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadOnly, b.PixelFormat);
             int size = w * h * 4; var px = System.Threading.Interlocked.Exchange(ref spare, null); if (px == null || px.Length < size) px = new byte[size]; System.Runtime.InteropServices.Marshal.Copy(d.Scan0, px, 0, size); b.UnlockBits(d);
-            var many = new int[256]; int n = 0;
-            for (int i = 0; i < size; i += 4 * 7) { int l = (px[i] * 11 + px[i + 1] * 59 + px[i + 2] * 30) / 100; many[l]++; n++; mean += l; Sum = Sum * 31 + px[i] + px[i + 1] * 256 + px[i + 2] * 65536; }
-            mean /= n * 255.0; int top = 255, left = n / 10; while (top > 0 && (left -= many[top]) > 0) top--; high = top / 255.0; // a tenth is brighter than this
+            Weigh(px, size);
             if (blur >= 1) Glass.Box(px, new byte[size], w, h, blur);
             Sharp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, w * 4); Sharp.Freeze(); spare = px;
         }
+    }
+    public Backdrop(byte[] px, int w, int h, int blur) // small already, and only lent to us: from a live wallpaper
+    {
+        Weigh(px, w * h * 4); var tmp = new byte[w * h * 4]; var soft = (byte[])px.Clone(); if (blur >= 1) Glass.Box(px, tmp, w, h, blur); Glass.Box(soft, tmp, w, h, 3);
+        Sharp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, w * 4); Sharp.Freeze(); Soft = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, soft, w * 4); Soft.Freeze();
+    }
+    void Weigh(byte[] px, int size)
+    {
+        var many = new int[256]; int n = 0;
+        for (int i = 0; i < size; i += 4 * 7) { int l = (px[i] * 11 + px[i + 1] * 59 + px[i + 2] * 30) / 100; many[l]++; n++; mean += l; Sum = Sum * 31 + px[i] + px[i + 1] * 256 + px[i + 2] * 65536; }
+        mean /= n * 255.0; int top = 255, left = n / 10; while (top > 0 && (left -= many[top]) > 0) top--; high = top / 255.0; // a tenth is brighter than this
     }
     public double Dim(bool white) { return white ? Math.Min(1, .3 / Math.Max(.01, 1 - mean)) : Math.Min(1, Math.Min(.4 / Math.Max(.01, mean), .5 / Math.Max(.01, high))); } // white words must stay readable over a white page
 }

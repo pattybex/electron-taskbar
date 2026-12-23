@@ -12,7 +12,7 @@ public static class Photo
     public static string File(Settings s) { string f = s.Photo == "" ? null : Path.Combine(Settings.Dir, s.Photo); return f != null && System.IO.File.Exists(f) ? f : null; }
 
     // Keeps a copy, so the original may be moved or deleted: the right way up, and no larger than any screen needs.
-    public static string Keep(string from)
+    public static string Keep(string from, string kind = "photo-")
     {
         int w, h, turn = 1;
         using (var s = System.IO.File.OpenRead(from))
@@ -24,7 +24,7 @@ public static class Photo
         var t = new TransformGroup(); if (turn == 2 || turn == 4 || turn == 5 || turn == 7) t.Children.Add(new ScaleTransform(-1, 1)); // as cameras count: mirrored, then turned
         int angle = turn == 3 || turn == 4 ? 180 : turn == 6 || turn == 7 ? 90 : turn == 8 || turn == 5 ? 270 : 0; if (angle != 0) t.Children.Add(new RotateTransform(angle));
         if (t.Children.Count > 0) b = new TransformedBitmap(b, t);
-        string name = "photo-" + DateTime.Now.Ticks + ".jpg", to = Path.Combine(Settings.Dir, name);
+        string name = kind + DateTime.Now.Ticks + ".jpg", to = Path.Combine(Settings.Dir, name);
         var e = new JpegBitmapEncoder { QualityLevel = 94 }; e.Frames.Add(BitmapFrame.Create(Flat(b)));
         using (var s = System.IO.File.Create(to)) e.Save(s);
         return name;

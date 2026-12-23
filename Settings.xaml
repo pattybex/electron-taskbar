@@ -15,6 +15,7 @@
     <Style x:Key="Seg" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}"><Setter Property="DockPanel.Dock" Value="Right"/><Setter Property="Width" Value="246"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="SelectedValuePath" Value="Content"/></Style>
     <Style x:Key="Four" TargetType="ListBox" BasedOn="{StaticResource Choices}"><Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></Setter.Value></Setter></Style>
     <Style x:Key="Feature" TargetType="Border" BasedOn="{StaticResource Group}"><Setter Property="Padding" Value="14,14,20,14"/><Setter Property="Margin" Value="0,0,0,14"/></Style>
+    <Style x:Key="Mix" TargetType="Button" BasedOn="{StaticResource Pill}"><Setter Property="DockPanel.Dock" Value="Right"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="8,0,0,0"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="B" Width="38" Height="38" CornerRadius="19" Background="#12FFFFFF"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#38FFFFFF"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
     <Style x:Key="Big" TargetType="TextBlock"><Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI"/><Setter Property="FontSize" Value="19"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
   </Window.Resources>
   <DockPanel>
@@ -53,6 +54,13 @@
             <StackPanel VerticalAlignment="Center">
               <CheckBox IsChecked="{Binding Sounds}" AutomationProperties.Name="Click sounds"><StackPanel><TextBlock Style="{StaticResource Big}" Text="Click sounds"/><TextBlock Style="{StaticResource Sub}" Text="A satisfying sound for every click. Pick one and set how it sounds."/></StackPanel></CheckBox>
               <Button x:Name="GoSounds" Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="0,8,0,0" Content="Customise" AutomationProperties.Name="Customise Click sounds"/>
+            </StackPanel>
+          </DockPanel></Border>
+          <Border Style="{StaticResource Feature}"><DockPanel>
+            <Border x:Name="HomeWall" DockPanel.Dock="Left" Width="196" Height="116" Margin="0,0,20,0" VerticalAlignment="Center" Background="Transparent"/>
+            <StackPanel VerticalAlignment="Center">
+              <CheckBox IsChecked="{Binding Live}" AutomationProperties.Name="Live wallpaper"><StackPanel><TextBlock Style="{StaticResource Big}" Text="Live wallpaper"/><TextBlock Style="{StaticResource Sub}" Text="Moving wallpapers behind your icons. They stop by themselves while you play."/></StackPanel></CheckBox>
+              <Button x:Name="GoWall" Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="0,8,0,0" Content="Customise" AutomationProperties.Name="Customise Live wallpaper"/>
             </StackPanel>
           </DockPanel></Border>
         </StackPanel>
@@ -145,6 +153,109 @@
               <StackPanel Margin="0,9"><TextBlock Text="Sound when you let go"/><TextBlock Style="{StaticResource Sub}" Text="A second, lighter one, like a real button."/></StackPanel>
             </CheckBox>
           </StackPanel></Border></Border>
+        </StackPanel>
+
+        <StackPanel x:Name="PageWallpapers" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource Title}" Text="Wallpapers"/>
+          <Grid Margin="0,0,0,14" MaxWidth="660">
+            <Viewbox StretchDirection="DownOnly"><Border x:Name="WallBig" Width="660" Height="371" CornerRadius="14" Background="#0DFFFFFF" AutomationProperties.Name="Preview"/></Viewbox>
+            <TextBlock x:Name="WallName" Style="{StaticResource Big}" FontSize="22" Margin="20,0,0,16" Foreground="White" VerticalAlignment="Bottom" HorizontalAlignment="Left" IsHitTestVisible="False"><TextBlock.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="0" Opacity="0.7"/></TextBlock.Effect></TextBlock>
+          </Grid>
+          <Border Style="{StaticResource Group}">
+            <CheckBox IsChecked="{Binding Live}" AutomationProperties.Name="Live wallpaper">
+              <StackPanel Margin="0,9"><TextBlock Text="Live wallpaper"/><TextBlock Style="{StaticResource Sub}" Text="Moves behind your icons. It stops by itself while a game or an app covers the desktop. Turn it off and your own wallpaper is back."/></StackPanel>
+            </CheckBox>
+          </Border>
+          <ListBox x:Name="WallList" Style="{StaticResource Four}" AutomationProperties.Name="Wallpaper"/>
+          <StackPanel x:Name="WallKnobs">
+          <TextBlock Style="{StaticResource H}" Text="Colours"/>
+          <Border Style="{StaticResource Group}"><StackPanel>
+            <DockPanel Style="{StaticResource Row}">
+              <ListBox x:Name="WallPalettes" Style="{StaticResource Dots}" DockPanel.Dock="Right" AutomationProperties.Name="Colours"/>
+              <TextBlock Style="{StaticResource Name}" Text="Palette"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel x:Name="WallMixRow" Style="{StaticResource Row}">
+              <Button x:Name="WallLight" Style="{StaticResource Mix}" ToolTip="Light" AutomationProperties.Name="Light colour"/>
+              <Button x:Name="WallMain" Style="{StaticResource Mix}" ToolTip="Main" AutomationProperties.Name="Main colour"/>
+              <Button x:Name="WallDeep" Style="{StaticResource Mix}" ToolTip="Deep" AutomationProperties.Name="Deep colour"/>
+              <StackPanel VerticalAlignment="Center" Margin="0,9"><TextBlock Text="Mix your own"/><TextBlock Style="{StaticResource Sub}" Text="Deep, main and light. Click one to change it."/></StackPanel>
+            </DockPanel>
+            <StackPanel x:Name="WallDayRow">
+              <Border Style="{StaticResource Line}"/>
+              <CheckBox IsChecked="{Binding Paper.Day}" AutomationProperties.Name="Follow the time of day">
+                <StackPanel Margin="0,9"><TextBlock Text="Follow the time of day"/><TextBlock Style="{StaticResource Sub}" Text="Sunrise in the morning, blue sky at noon, stars at night."/></StackPanel>
+              </CheckBox>
+            </StackPanel>
+          </StackPanel></Border>
+          <StackPanel x:Name="WallPhotoRow">
+            <TextBlock Style="{StaticResource H}" Text="Your own photo"/>
+            <Border Style="{StaticResource Group}"><StackPanel>
+              <DockPanel Style="{StaticResource Row}">
+                <Button x:Name="WallPhotoPick" Style="{StaticResource Pill}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,8" Content="Choose a photo"/>
+                <Button x:Name="WallPhotoOff" Style="{StaticResource Pill}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,8,8,8" Content="Remove"/>
+                <StackPanel VerticalAlignment="Center" Margin="0,9"><TextBlock Text="Photo behind it"/><TextBlock x:Name="WallPhotoText" Style="{StaticResource Sub}" Text="Fills the screen without stretching." AutomationProperties.LiveSetting="Polite"/></StackPanel>
+              </DockPanel>
+              <StackPanel x:Name="WallBlurRow">
+                <Border Style="{StaticResource Line}"/>
+                <DockPanel Style="{StaticResource Row}">
+                  <TextBlock Style="{StaticResource Num}" Text="{Binding Paper.Blur, StringFormat={}{0:0}%}"/>
+                  <Slider Minimum="0" Maximum="100" Value="{Binding Paper.Blur}" AutomationProperties.Name="Blur"/>
+                  <TextBlock Style="{StaticResource Name}" Text="Blur"/>
+                </DockPanel>
+              </StackPanel>
+            </StackPanel></Border>
+          </StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Movement and light"/>
+          <Border Style="{StaticResource Group}"><StackPanel>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding Paper.Speed, StringFormat={}{0:0}%}"/>
+              <Slider Minimum="0" Maximum="300" Value="{Binding Paper.Speed}" AutomationProperties.Name="Speed"/>
+              <TextBlock Style="{StaticResource Name}" Text="Speed"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding Paper.Size, StringFormat={}{0:0}%}"/>
+              <Slider Minimum="50" Maximum="200" Value="{Binding Paper.Size}" AutomationProperties.Name="Size"/>
+              <TextBlock Style="{StaticResource Name}" Text="Size"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding Paper.Bright, StringFormat={}{0:0}%}"/>
+              <Slider Minimum="30" Maximum="140" Value="{Binding Paper.Bright}" AutomationProperties.Name="Brightness"/>
+              <TextBlock Style="{StaticResource Name}" Text="Brightness"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding Paper.Mouse, StringFormat={}{0:0}%}"/>
+              <Slider Minimum="0" Maximum="100" Value="{Binding Paper.Mouse}" AutomationProperties.Name="How much it follows the mouse"/>
+              <TextBlock Style="{StaticResource Name}" Text="Follows the mouse"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <TextBlock Style="{StaticResource Num}" Text="{Binding Paper.Grain, StringFormat={}{0:0}%}"/>
+              <Slider Minimum="0" Maximum="100" Value="{Binding Paper.Grain}" AutomationProperties.Name="Film grain"/>
+              <TextBlock Style="{StaticResource Name}" Text="Film grain"/>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <CheckBox IsChecked="{Binding Paper.Music}" AutomationProperties.Name="Move with the music">
+              <StackPanel Margin="0,9"><TextBlock Text="Move with the music"/><TextBlock Style="{StaticResource Sub}" Text="Reacts to whatever your PC is playing."/></StackPanel>
+            </CheckBox>
+          </StackPanel></Border>
+          <TextBlock Style="{StaticResource H}" Text="Performance, for all wallpapers"/>
+          <Border Style="{StaticResource Group}"><StackPanel>
+            <DockPanel Style="{StaticResource Row}">
+              <ListBox x:Name="WallFps" Style="{StaticResource Seg}" SelectedValue="{Binding WallFps}" AutomationProperties.Name="Frames a second"><ListBoxItem>30</ListBoxItem><ListBoxItem>60</ListBoxItem><ListBoxItem>120</ListBoxItem></ListBox>
+              <StackPanel VerticalAlignment="Center" Margin="0,9"><TextBlock Text="Frames a second"/><TextBlock Style="{StaticResource Sub}" Text="On battery never more than 30."/></StackPanel>
+            </DockPanel>
+            <Border Style="{StaticResource Line}"/>
+            <DockPanel Style="{StaticResource Row}">
+              <ListBox Style="{StaticResource Seg}" Width="282" SelectedValue="{Binding WallDetail}" AutomationProperties.Name="Sharpness"><ListBoxItem>Automatic</ListBoxItem><ListBoxItem>Sharp</ListBoxItem><ListBoxItem>Light</ListBoxItem></ListBox>
+              <StackPanel VerticalAlignment="Center" Margin="0,9"><TextBlock Text="Sharpness"/><TextBlock Style="{StaticResource Sub}" Text="Automatic lowers it if your graphics card needs the room."/></StackPanel>
+            </DockPanel>
+          </StackPanel></Border>
+          </StackPanel>
+          <Button x:Name="WallReset" Style="{StaticResource Pill}" HorizontalAlignment="Left" Content="Reset this wallpaper" Margin="0,0,0,24"/>
         </StackPanel>
 
         <StackPanel x:Name="PageLook" Visibility="Collapsed">
@@ -284,7 +395,7 @@
           <Border Style="{StaticResource Group}"><StackPanel>
             <DockPanel Style="{StaticResource Row}">
               <Button x:Name="Quit" Style="{StaticResource Pill}" DockPanel.Dock="Right" VerticalAlignment="Center" Content="Quit"/>
-              <StackPanel VerticalAlignment="Center" Margin="0,9"><TextBlock Text="Quit Electron"/><TextBlock Style="{StaticResource Sub}" Text="Brings back the Windows taskbar and pointer. You can open Electron again from your apps."/></StackPanel>
+              <StackPanel VerticalAlignment="Center" Margin="0,9"><TextBlock Text="Quit Electron"/><TextBlock Style="{StaticResource Sub}" Text="Brings back the Windows taskbar, your pointer and your own wallpaper. You can open Electron again from your apps."/></StackPanel>
             </DockPanel>
             <Border Style="{StaticResource Line}"/>
             <DockPanel Style="{StaticResource Row}">
